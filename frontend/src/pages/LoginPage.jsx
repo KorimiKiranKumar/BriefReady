@@ -18,24 +18,15 @@ export default function LoginPage() {
   const [demoLoadingRole, setDemoLoadingRole] = useState('')
 
   useEffect(() => {
-    let active = true
     const onApiStatus = (e) => {
-      if (!active) return
       const st = e.detail?.status
-      if (st === 'waking') {
-        setWakingNotice(e.detail?.detail || 'Waking up backend service (this can take up to ~45s on cold start)...')
-        setApiWarning('')
-      } else {
-        setWakingNotice('')
-        if (st === 'ready') setApiWarning('')
-      }
+      if (st === 'waking') setWakingNotice(e.detail?.detail || 'Waking up backend service...')
+      else setWakingNotice('')
     }
     window.addEventListener('briefready:api-status', onApiStatus)
     healthAPI
       .check()
       .then((res) => {
-        if (!active) return
-        setWakingNotice('')
         if (res?.database === 'disconnected') {
           setApiWarning('Backend API is running, but the database is disconnected.')
         } else {
@@ -43,14 +34,9 @@ export default function LoginPage() {
         }
       })
       .catch((err) => {
-        if (!active) return
-        setWakingNotice('')
         setApiWarning(extractErrorMessage(err))
       })
-    return () => {
-      active = false
-      window.removeEventListener('briefready:api-status', onApiStatus)
-    }
+    return () => window.removeEventListener('briefready:api-status', onApiStatus)
   }, [])
 
   const handleSubmit = async (e) => {
