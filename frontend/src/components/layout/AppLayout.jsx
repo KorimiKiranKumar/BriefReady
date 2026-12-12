@@ -60,27 +60,37 @@ export default function AppLayout() {
   const notifContainerRef = useRef(null)
   const profileContainerRef = useRef(null)
   const searchContainerRef = useRef(null)
+  const lastNotifSyncRef = useRef(0)
 
   const isFreelancer = String(user?.role || '').trim().toLowerCase() === 'freelancer'
 
-  const loadNotifications = useCallback(async () => {
-    if (typeof notificationsAPI?.list === 'function') {
-      try {
-        const data = await notificationsAPI.list()
-        setNotifications(data.items || [])
-        setUnreadCount(data.unread_count || 0)
-      } catch {
-        // Ignore transient fallback errors
-      }
-    }
-    if (typeof messagesAPI?.inbox === 'function') {
-      try {
-        const inbox = await messagesAPI.inbox()
-        setUnreadMessagesCount(inbox?.total_unread_messages || 0)
-      } catch {
-        // Ignore transient fallback errors
-      }
-    }
+  const loadNotifications = useCallback(async (force = false) => {
+    const now = Date.now()
+    if (!force && now - lastNotifSyncRef.current < 2000) return
+    lastNotifSyncRef.current = now
+
+    const notifTask =
+      typeof notificationsAPI?.list === 'function'
+        ? notificationsAPI
+            .list()
+            .then((data) => {
+              setNotifications(data.items || [])
+              setUnreadCount(data.unread_count || 0)
+            })
+            .catch(() => {})
+        : Promise.resolve()
+
+    const inboxTask =
+      typeof messagesAPI?.inbox === 'function'
+        ? messagesAPI
+            .inbox()
+            .then((inbox) => {
+              setUnreadMessagesCount(inbox?.total_unread_messages || 0)
+            })
+            .catch(() => {})
+        : Promise.resolve()
+
+    await Promise.all([notifTask, inboxTask])
   }, [])
 
   const ensureSearchIndex = useCallback(async () => {
@@ -116,9 +126,21 @@ export default function AppLayout() {
     }
   }, [loadNotifications])
 
+  const prevWsStatusRef = useRef(ws?.wsStatus || 'disconnected')
+
   useEffect(() => {
     loadNotifications()
-  }, [loadNotifications, ws?.wsStatus])
+  }, [loadNotifications])
+
+  useEffect(() => {
+    const prev = prevWsStatusRef.current
+    const next = ws?.wsStatus || 'disconnected'
+    prevWsStatusRef.current = next
+    // Sync missed notifications only when recovering into 'connected', never on intermediate state changes
+    if (next === 'connected' && prev === 'reconnecting') {
+      loadNotifications()
+    }
+  }, [ws?.wsStatus, loadNotifications])
 
   useEffect(() => {
     if (!ws) return undefined
@@ -131,7 +153,11 @@ export default function AppLayout() {
   useEffect(() => {
     const status = ws?.wsStatus
     if (status === 'connected' || status === 'connecting') return undefined
-    const fallbackInterval = setInterval(loadNotifications, 30000)
+    const fallbackInterval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadNotifications()
+      }
+    }, 60000)
     return () => clearInterval(fallbackInterval)
   }, [ws?.wsStatus, loadNotifications])
 

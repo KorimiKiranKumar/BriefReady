@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { WebSocketProvider } from './context/WebSocketContext'
@@ -8,31 +8,44 @@ import ProtectedRoute from './components/layout/ProtectedRoute'
 import LandingPage from './pages/LandingPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
-import ProfilePage from './pages/ProfilePage'
 import DashboardPage from './pages/DashboardPage'
-import FindFreelancersPage from './pages/FindFreelancersPage'
-import ClientRequestsPage from './pages/ClientRequestsPage'
-import FreelancerRequestsPage from './pages/FreelancerRequestsPage'
-import ProjectsPage from './pages/ProjectsPage'
-import ProjectDetailPage from './pages/ProjectDetailPage'
-import BriefGeneratorPage from './pages/BriefGeneratorPage'
-import BriefWorkspacePage from './pages/BriefWorkspacePage'
-import ClarificationsPage from './pages/ClarificationsPage'
-import DeliverablesPage from './pages/DeliverablesPage'
-import AISuggestionsPage from './pages/AISuggestionsPage'
-import ProposalsPage from './pages/ProposalsPage'
-import ScopeImpactPage from './pages/ScopeImpactPage'
-import BudgetEstimatorPage from './pages/BudgetEstimatorPage'
-import RiskPredictionPage from './pages/RiskPredictionPage'
-import ClientApprovalStatusPage from './pages/ClientApprovalStatusPage'
-import ClientPortalPage from './pages/ClientPortalPage'
-import ScopeComparisonPage from './pages/ScopeComparisonPage'
-import ScopeVersionsPage from './pages/ScopeVersionsPage'
-import AuditTrailPage from './pages/AuditTrailPage'
-import NotificationsPage from './pages/NotificationsPage'
-import MessagesPage from './pages/MessagesPage'
-import IdeasPage from './pages/IdeasPage'
-import HelpSupportPage from './pages/HelpSupportPage'
+
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const FindFreelancersPage = lazy(() => import('./pages/FindFreelancersPage'))
+const ClientRequestsPage = lazy(() => import('./pages/ClientRequestsPage'))
+const FreelancerRequestsPage = lazy(() => import('./pages/FreelancerRequestsPage'))
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage'))
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage'))
+const BriefGeneratorPage = lazy(() => import('./pages/BriefGeneratorPage'))
+const BriefWorkspacePage = lazy(() => import('./pages/BriefWorkspacePage'))
+const ClarificationsPage = lazy(() => import('./pages/ClarificationsPage'))
+const DeliverablesPage = lazy(() => import('./pages/DeliverablesPage'))
+const AISuggestionsPage = lazy(() => import('./pages/AISuggestionsPage'))
+const ProposalsPage = lazy(() => import('./pages/ProposalsPage'))
+const ScopeImpactPage = lazy(() => import('./pages/ScopeImpactPage'))
+const BudgetEstimatorPage = lazy(() => import('./pages/BudgetEstimatorPage'))
+const RiskPredictionPage = lazy(() => import('./pages/RiskPredictionPage'))
+const ClientApprovalStatusPage = lazy(() => import('./pages/ClientApprovalStatusPage'))
+const ClientPortalPage = lazy(() => import('./pages/ClientPortalPage'))
+const ScopeComparisonPage = lazy(() => import('./pages/ScopeComparisonPage'))
+const ScopeVersionsPage = lazy(() => import('./pages/ScopeVersionsPage'))
+const AuditTrailPage = lazy(() => import('./pages/AuditTrailPage'))
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
+const MessagesPage = lazy(() => import('./pages/MessagesPage'))
+const IdeasPage = lazy(() => import('./pages/IdeasPage'))
+const HelpSupportPage = lazy(() => import('./pages/HelpSupportPage'))
+
+function PageLoader() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center">
+      <div
+        role="status"
+        aria-label="Loading page"
+        className="h-9 w-9 animate-spin rounded-full border-4 border-violet-600 border-t-transparent"
+      />
+    </div>
+  )
+}
 
 function LandingEntry() {
   const { user, loading } = useAuth()
@@ -51,7 +64,8 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <WebSocketProvider>
-          <Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
           <Route path="/" element={<LandingEntry />} />
           <Route path="/welcome" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -228,7 +242,8 @@ export default function App() {
           </Route>
 
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </WebSocketProvider>
       </BrowserRouter>
     </AuthProvider>

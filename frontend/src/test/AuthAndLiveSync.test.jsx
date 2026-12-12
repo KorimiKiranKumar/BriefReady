@@ -7,7 +7,7 @@ import LoginPage from '../pages/LoginPage'
 import RegisterPage from '../pages/RegisterPage'
 import * as AuthContextModule from '../context/AuthContext'
 import { buildWsUrl } from '../context/WebSocketContext'
-import { resolveApiBaseUrl } from '../services/api'
+import { resolveApiBaseUrl, coalescedGet, authAPI, healthAPI, default as apiClient } from '../services/api'
 
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal()
@@ -148,6 +148,87 @@ describe('Live Sync URL Normalization & Auth Password Show/Hide', () => {
     await user.click(freelancerBtn)
     await waitFor(() => {
       expect(demoLoginMock).toHaveBeenNthCalledWith(2, 'freelancer')
+    })
+  })
+
+  it('deduplicates concurrent identical GET requests via coalescedGet', async () => {
+    const resolvers = []
+    const getSpy = vi.spyOn(apiClient, 'get').mockImplementation(
+      () =>
+        new Promise((res) => {
+          resolvers.push(() => res({ data: { ok: true } }))
+        })
+    )
+
+    const p1 = coalescedGet('/api/dashboard/stats')
+    const p2 = coalescedGet('/api/dashboard/stats')
+    const p3 = coalescedGet('/api/projects', { params: { include_archived: false } })
+    expect(p1).toBe(p2)
+    expect(getSpy).toHaveBeenCalledTimes(2)
+
+    resolvers.forEach((resolveFn) => resolveFn())
+    await Promise.all([p1, p2, p3])
+    getSpy.mockRestore()
+  })
+
+  it('keeps cached session active during transient 503 cold-start authAPI.me() errors', async () => {
+    vi.restoreAllMocks()
+    sessionStorage.setItem('briefready_token', 'tok-cached')
+    sessionStorage.setItem(
+      'briefready_user',
+      JSON.stringify({ id: 'cl-cached', name: 'Bhavya', email: 'bhavya@test.com', role: 'client' })
+    )
+    const meSpy = vi.spyOn(authAPI, 'me').mockRejectedValueOnce({ response: { status: 503 } })
+
+    function Probe() {
+      const { user, loading } = AuthContextModule.useAuth()
+      return <div>{loading ? 'loading' : `user:${user?.name || 'none'}`}</div>
+    }
+
+    render(
+      <AuthContextModule.AuthProvider>
+        <Probe />
+      </AuthContextModule.AuthProvider>
+    )
+
+    // Immediately renders cached user without blocking behind full-screen spinner
+    expect(screen.getByText('user:Bhavya')).toBeInTheDocument()
+    await waitFor(() => expect(meSpy).toHaveBeenCalledTimes(1))
+    expect(screen.getByText('user:Bhavya')).toBeInTheDocument()
+    expect(sessionStorage.getItem('briefready_token')).toBe('tok-cached')
+
+    sessionStorage.clear()
+    localStorage.clear()
+    meSpy.mockRestore()
+  })
+
+  it('transitions LoginPage cold-start waking notice cleanly to ready without stale warning banners', async () => {
+    let resolveHealth
+    vi.spyOn(healthAPI, 'check').mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveHealth = () => res({ status: 'ok', database: 'connected' })
+        })
+    )
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ login: vi.fn(), demoLogin: vi.fn() })
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>
+    )
+
+    window.dispatchEvent(
+      new CustomEvent('briefready:api-status', {
+        detail: { status: 'waking', detail: 'Waking up backend service (this can take up to ~45s on cold start)...' },
+      })
+    )
+    expect(await screen.findByText(/waking up backend service/i)).toBeInTheDocument()
+
+    resolveHealth()
+    window.dispatchEvent(new CustomEvent('briefready:api-status', { detail: { status: 'ready', detail: '' } }))
+    await waitFor(() => {
+      expect(screen.queryByText(/waking up backend service/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/temporarily unreachable/i)).not.toBeInTheDocument()
     })
   })
 })

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -13,9 +13,17 @@ import {
   Zap,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { healthAPI } from '../services/api'
 
 export default function LandingPage() {
   const { user } = useAuth()
+
+  useEffect(() => {
+    // Passive one-shot cold-start pre-warm (no polling) so login is fast if Render is sleeping
+    if (typeof healthAPI?.warmUp === 'function') {
+      healthAPI.warmUp()
+    }
+  }, [])
 
   const features = [
     {

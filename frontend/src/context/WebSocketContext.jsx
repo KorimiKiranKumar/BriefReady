@@ -57,6 +57,7 @@ export function WebSocketProvider({ children }) {
 
   const wsRef = useRef(null)
   const reconnectTimerRef = useRef(null)
+  const handshakeTimerRef = useRef(null)
   const heartbeatTimerRef = useRef(null)
   const attemptRef = useRef(0)
   const unmountedRef = useRef(false)
@@ -79,6 +80,10 @@ export function WebSocketProvider({ children }) {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current)
       reconnectTimerRef.current = null
+    }
+    if (handshakeTimerRef.current) {
+      clearTimeout(handshakeTimerRef.current)
+      handshakeTimerRef.current = null
     }
     if (heartbeatTimerRef.current) {
       clearInterval(heartbeatTimerRef.current)
@@ -146,8 +151,15 @@ export function WebSocketProvider({ children }) {
       return undefined
     }
 
+    const MAX_RECONNECT_ATTEMPTS = 8
+
     const connect = () => {
       if (unmountedRef.current) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setWsStatus('disconnected')
+        return
+      }
       if (
         wsRef.current &&
         (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)
@@ -167,7 +179,23 @@ export function WebSocketProvider({ children }) {
       const ws = new WebSocket(targetUrl)
       wsRef.current = ws
 
+      // Abort hung CONNECTING handshakes cleanly (e.g., Render proxy stall during sleep/boot)
+      if (handshakeTimerRef.current) clearTimeout(handshakeTimerRef.current)
+      handshakeTimerRef.current = setTimeout(() => {
+        if (wsRef.current === ws && ws.readyState === WebSocket.CONNECTING) {
+          try {
+            ws.close()
+          } catch {
+            // Ignore close errors
+          }
+        }
+      }, 15000)
+
       ws.onopen = () => {
+        if (handshakeTimerRef.current) {
+          clearTimeout(handshakeTimerRef.current)
+          handshakeTimerRef.current = null
+        }
         if (unmountedRef.current) {
           ws.close()
           return
@@ -221,18 +249,37 @@ export function WebSocketProvider({ children }) {
           setWsStatus('disconnected')
           return
         }
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          setWsStatus('disconnected')
+          return
+        }
+        if (attemptRef.current >= MAX_RECONNECT_ATTEMPTS) {
+          setWsStatus('disconnected')
+          return
+        }
         setWsStatus('reconnecting')
-        const delay = Math.min(20000, 1500 * Math.pow(2, attemptRef.current))
+        const baseDelay = Math.min(45000, 1500 * Math.pow(2, attemptRef.current))
+        const jitter = Math.floor(Math.random() * 600)
         attemptRef.current += 1
-        reconnectTimerRef.current = setTimeout(connect, delay)
+        reconnectTimerRef.current = setTimeout(connect, baseDelay + jitter)
       }
     }
 
-    // Retry immediately once REST wakes a sleeping Render/Railway instance
-    const handleApiReady = (e) => {
-      if (e?.detail?.status !== 'ready' || unmountedRef.current) return
+    const triggerImmediateReconnect = (recycleConnecting = false) => {
+      if (unmountedRef.current) return
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       const cur = wsRef.current
-      if (!cur || cur.readyState === WebSocket.CLOSED) {
+      if (recycleConnecting && cur && cur.readyState === WebSocket.CONNECTING) {
+        try {
+          cur.onclose = null
+          cur.close()
+        } catch {
+          // Ignore close errors
+        }
+        wsRef.current = null
+      }
+      const nextCur = wsRef.current
+      if (!nextCur || nextCur.readyState === WebSocket.CLOSED) {
         if (reconnectTimerRef.current) {
           clearTimeout(reconnectTimerRef.current)
           reconnectTimerRef.current = null
@@ -242,11 +289,27 @@ export function WebSocketProvider({ children }) {
       }
     }
 
+    // Retry immediately once REST wakes a sleeping Render/Railway instance
+    const handleApiReady = (e) => {
+      if (e?.detail?.status !== 'ready') return
+      triggerImmediateReconnect(true)
+    }
+
+    const handleVisibilityOrOnline = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        triggerImmediateReconnect(false)
+      }
+    }
+
     window.addEventListener('briefready:api-status', handleApiReady)
+    window.addEventListener('online', triggerImmediateReconnect)
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline)
     connect()
 
     return () => {
       window.removeEventListener('briefready:api-status', handleApiReady)
+      window.removeEventListener('online', triggerImmediateReconnect)
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline)
       unmountedRef.current = true
       clearTimers()
       if (wsRef.current) {

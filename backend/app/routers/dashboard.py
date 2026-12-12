@@ -1,3 +1,5 @@
+import asyncio
+import asyncio
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -22,7 +24,19 @@ async def get_dashboard_stats(
 ):
     """Return live MongoDB-computed statistics, requests, projects, charts, and activity."""
     query = _project_access_query(current_user)
-    projects = await db.projects.find(query, {"_id": 0}).sort("updated_at", -1).to_list(length=1000)
+    current_role = normalize_role(current_user.get("role"))
+    # Fetch user's projects and requests concurrently
+    req_query = (
+        {"client_id": current_user["id"]}
+        if current_role == "client"
+        else {"freelancer_id": current_user["id"]}
+    )
+    projects, requests_list = await asyncio.gather(
+        db.projects.find(query, {"_id": 0}).sort("updated_at", -1).to_list(length=1000),
+        db.project_requests.find(req_query, {"_id": 0, "attachments.data_base64": 0})
+        .sort("created_at", -1)
+        .to_list(length=500),
+    )
 
     # Deduplicate safely by id just in case legacy records exist
     seen_pids = set()
@@ -38,19 +52,7 @@ async def get_dashboard_stats(
     non_archived_ids = [p["id"] for p in non_archived_projects]
     open_projects_list = [p for p in non_archived_projects if p.get("status") != "completed"]
     open_project_ids = [p["id"] for p in open_projects_list]
-    current_role = normalize_role(current_user.get("role"))
 
-    # Project Request stats (computed directly from DB without arbitrary slice drift)
-    req_query = (
-        {"client_id": current_user["id"]}
-        if current_role == "client"
-        else {"freelancer_id": current_user["id"]}
-    )
-    requests_list = (
-        await db.project_requests.find(req_query, {"_id": 0, "attachments.data_base64": 0})
-        .sort("created_at", -1)
-        .to_list(length=500)
-    )
     proj_budget_map = {p["id"]: p for p in projects}
     for r in requests_list:
         linked = proj_budget_map.get(r.get("project_id"))
@@ -58,9 +60,9 @@ async def get_dashboard_stats(
             r["current_project_budget"] = linked.get("budget")
             r["current_project_deadline"] = linked.get("deadline")
 
-    pending_requests = await db.project_requests.count_documents({**req_query, "status": "pending"})
-    accepted_requests = await db.project_requests.count_documents({**req_query, "status": "accepted"})
-    rejected_requests = await db.project_requests.count_documents({**req_query, "status": "rejected"})
+    pending_requests = sum(1 for r in requests_list if r.get("status") == "pending")
+    accepted_requests = sum(1 for r in requests_list if r.get("status") == "accepted")
+    rejected_requests = sum(1 for r in requests_list if r.get("status") == "rejected")
 
     total_projects = len(projects)
     active_projects = len(open_projects_list)
@@ -85,11 +87,71 @@ async def get_dashboard_stats(
     if current_role == "client":
         proposal_query["status"] = {"$ne": "draft"}
 
-    proposals = (
-        await db.feature_proposals.find(proposal_query, {"_id": 0}).to_list(length=2000)
+    projects_to_preview = open_projects_list[:5] if open_projects_list else non_archived_projects[:5]
+    preview_ids = [p["id"] for p in projects_to_preview]
+
+    msg_coll = getattr(db, "project_messages", None)
+    idea_coll = getattr(db, "project_ideas", None)
+    uid = current_user["id"]
+
+    async def _empty_list() -> List[Dict[str, Any]]:
+        return []
+
+    (
+        proposals,
+        open_clarifications,
+        recent_activities,
+        unread_notifications,
+        recent_notifications,
+        all_messages_raw,
+        all_ideas_raw,
+        preview_briefs,
+        preview_deliverables,
+    ) = await asyncio.gather(
+        db.feature_proposals.find(proposal_query, {"_id": 0}).to_list(length=2000)
         if non_archived_ids
-        else []
+        else _empty_list(),
+        db.clarifications.find(
+            {
+                "project_id": {"$in": open_project_ids},
+                "status": {"$in": ["pending", "needs_freelancer_clarification", "answered"]},
+            },
+            {"_id": 0, "id": 1, "project_id": 1, "status": 1},
+        ).to_list(length=2000)
+        if open_project_ids
+        else _empty_list(),
+        db.activity_logs.find({"project_id": {"$in": non_archived_ids}}, {"_id": 0})
+        .sort("created_at", -1)
+        .limit(10)
+        .to_list(length=10)
+        if non_archived_ids
+        else _empty_list(),
+        db.notifications.count_documents({"user_id": uid, "is_read": False}),
+        db.notifications.find({"user_id": uid}, {"_id": 0}).sort("created_at", -1).limit(5).to_list(length=5),
+        msg_coll.find(
+            {"project_id": {"$in": non_archived_ids}},
+            {"_id": 0, "attachments.data_base64": 0},
+        )
+        .sort("created_at", -1)
+        .to_list(length=2000)
+        if msg_coll is not None and non_archived_ids
+        else _empty_list(),
+        idea_coll.find({"project_id": {"$in": non_archived_ids}}, {"_id": 0})
+        .sort("created_at", -1)
+        .to_list(length=1000)
+        if idea_coll is not None and non_archived_ids
+        else _empty_list(),
+        db.project_briefs.find({"project_id": {"$in": preview_ids}}, {"_id": 0, "project_id": 1}).to_list(length=50)
+        if preview_ids
+        else _empty_list(),
+        db.deliverables.find(
+            {"project_id": {"$in": preview_ids}},
+            {"_id": 0, "project_id": 1, "is_completed": 1},
+        ).to_list(length=2000)
+        if preview_ids
+        else _empty_list(),
     )
+
     open_id_set = set(open_project_ids)
     open_proposals = [pr for pr in proposals if pr.get("project_id") in open_id_set]
 
@@ -102,14 +164,6 @@ async def get_dashboard_stats(
     modification_requested = len(mod_requested_list)
     draft_proposals = sum(1 for pr in proposals if pr.get("status") == "draft")
 
-    open_clarifications = (
-        await db.clarifications.find(
-            {"project_id": {"$in": open_project_ids}, "status": {"$in": ["pending", "needs_freelancer_clarification", "answered"]}},
-            {"_id": 0, "id": 1, "project_id": 1, "status": 1},
-        ).to_list(length=2000)
-        if open_project_ids
-        else []
-    )
     client_pending_clars = [c for c in open_clarifications if c.get("status") == "pending"]
     freelancer_action_clars = [
         c for c in open_clarifications if c.get("status") in ("needs_freelancer_clarification", "answered")
@@ -134,39 +188,7 @@ async def get_dashboard_stats(
     if current_role == "freelancer":
         proposal_status_chart.insert(0, {"name": "Draft", "count": draft_proposals})
 
-    recent_activities = (
-        await db.activity_logs.find({"project_id": {"$in": non_archived_ids}}, {"_id": 0})
-        .sort("created_at", -1)
-        .limit(10)
-        .to_list(length=10)
-        if non_archived_ids
-        else []
-    )
-
-    unread_notifications = await db.notifications.count_documents(
-        {"user_id": current_user["id"], "is_read": False}
-    )
-
-    recent_notifications = (
-        await db.notifications.find({"user_id": current_user["id"]}, {"_id": 0})
-        .sort("created_at", -1)
-        .limit(5)
-        .to_list(length=5)
-    )
-
-    msg_coll = getattr(db, "project_messages", None)
-    idea_coll = getattr(db, "project_ideas", None)
-    uid = current_user["id"]
-
     if msg_coll is not None and non_archived_ids:
-        all_messages_raw = (
-            await msg_coll.find(
-                {"project_id": {"$in": non_archived_ids}},
-                {"_id": 0, "attachments.data_base64": 0},
-            )
-            .sort("created_at", -1)
-            .to_list(length=2000)
-        )
         unread_messages = sum(
             1 for m in all_messages_raw if m.get("sender_id") != uid and uid not in (m.get("read_by") or [])
         )
@@ -191,11 +213,6 @@ async def get_dashboard_stats(
         recent_messages = []
 
     if idea_coll is not None and non_archived_ids:
-        all_ideas_raw = (
-            await idea_coll.find({"project_id": {"$in": non_archived_ids}}, {"_id": 0})
-            .sort("created_at", -1)
-            .to_list(length=1000)
-        )
         pending_ideas = sum(
             1 for i in all_ideas_raw if i.get("status") == "Pending" and i.get("project_id") in open_id_set
         )
@@ -214,24 +231,40 @@ async def get_dashboard_stats(
         pending_ideas_for_me = 0
         recent_ideas = []
 
-    projects_to_preview = open_projects_list[:5] if open_projects_list else non_archived_projects[:5]
+    brief_pid_set = {b["project_id"] for b in preview_briefs if b.get("project_id")}
+    deliv_totals_map: Dict[str, int] = {}
+    deliv_done_map: Dict[str, int] = {}
+    for d in preview_deliverables:
+        dpid = d.get("project_id")
+        if dpid:
+            deliv_totals_map[dpid] = deliv_totals_map.get(dpid, 0) + 1
+            if d.get("is_completed"):
+                deliv_done_map[dpid] = deliv_done_map.get(dpid, 0) + 1
+
+    pend_props_map: Dict[str, int] = {}
+    for pr in pending_approval_list:
+        ppid = pr.get("project_id")
+        if ppid:
+            pend_props_map[ppid] = pend_props_map.get(ppid, 0) + 1
+
+    pend_clar_map: Dict[str, int] = {}
+    for cl in client_pending_clars:
+        cpid = cl.get("project_id")
+        if cpid:
+            pend_clar_map[cpid] = pend_clar_map.get(cpid, 0) + 1
+
     recent_projects: List[Dict[str, Any]] = []
     for p in projects_to_preview:
         pid = p["id"]
-        has_brief = await db.project_briefs.count_documents({"project_id": pid}) > 0
-        deliv_total = await db.deliverables.count_documents({"project_id": pid})
-        deliv_done = await db.deliverables.count_documents({"project_id": pid, "is_completed": True})
-        pend_props = await db.feature_proposals.count_documents({"project_id": pid, "status": "pending_approval"})
-        pend_clar = await db.clarifications.count_documents({"project_id": pid, "status": "pending"})
         recent_projects.append(
             {
                 **p,
                 "initial_scope_status": p.get("initial_scope_status", "not_shared"),
-                "has_brief": has_brief,
-                "deliverables_total": deliv_total,
-                "deliverables_completed": deliv_done,
-                "pending_proposals_count": pend_props,
-                "pending_clarifications_count": pend_clar,
+                "has_brief": pid in brief_pid_set,
+                "deliverables_total": deliv_totals_map.get(pid, 0),
+                "deliverables_completed": deliv_done_map.get(pid, 0),
+                "pending_proposals_count": pend_props_map.get(pid, 0),
+                "pending_clarifications_count": pend_clar_map.get(pid, 0),
             }
         )
 

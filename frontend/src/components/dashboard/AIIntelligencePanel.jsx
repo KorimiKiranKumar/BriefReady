@@ -13,8 +13,12 @@ import {
   Wallet,
 } from 'lucide-react'
 import { estimationsAPI, risksAPI } from '../../services/api'
+import { useWebSocket } from '../../context/WebSocketContext'
 import StatusBadge from '../common/StatusBadge'
 import { formatCurrency } from '../../utils/formatters'
+
+const AI_PANEL_CACHE_TTL_MS = 30000
+const aiPanelCache = new Map()
 
 function getDaysRemaining(deadlineStr) {
   if (!deadlineStr) return null
@@ -27,10 +31,12 @@ function getDaysRemaining(deadlineStr) {
 }
 
 export default function AIIntelligencePanel({ projects = [], isFreelancer }) {
+  const ws = useWebSocket()
   const [selectedPid, setSelectedPid] = useState('')
   const [riskData, setRiskData] = useState(null)
   const [estimateData, setEstimateData] = useState(null)
   const [loadingAI, setLoadingAI] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
     if (!projects.length) {
@@ -45,24 +51,45 @@ export default function AIIntelligencePanel({ projects = [], isFreelancer }) {
   const activeProject = projects.find((p) => p.id === selectedPid) || projects[0] || null
 
   useEffect(() => {
+    if (!ws || !activeProject?.id) return undefined
+    return ws.subscribe((evt) => {
+      if (evt?.project_id === activeProject.id) {
+        aiPanelCache.delete(activeProject.id)
+        setRefreshTick((t) => t + 1)
+      }
+    })
+  }, [ws, activeProject?.id])
+
+  useEffect(() => {
     if (!activeProject?.id) return
     let cancelled = false
+    const pid = activeProject.id
+    const cached = aiPanelCache.get(pid)
+    if (cached && Date.now() - cached.ts < AI_PANEL_CACHE_TTL_MS) {
+      setRiskData(cached.riskData)
+      setEstimateData(cached.estimateData)
+      setLoadingAI(false)
+      return undefined
+    }
     setLoadingAI(true)
 
     const fetchRisk =
       typeof risksAPI?.latest === 'function'
-        ? risksAPI.latest(activeProject.id).catch(() => null)
+        ? risksAPI.latest(pid).catch(() => null)
         : Promise.resolve(null)
     const fetchEstimate =
       typeof estimationsAPI?.latest === 'function'
-        ? estimationsAPI.latest(activeProject.id).catch(() => null)
+        ? estimationsAPI.latest(pid).catch(() => null)
         : Promise.resolve(null)
 
     Promise.all([fetchRisk, fetchEstimate])
       .then(([riskRes, estRes]) => {
         if (!cancelled) {
-          setRiskData(riskRes || null)
-          setEstimateData(estRes || null)
+          const nextRisk = riskRes || null
+          const nextEst = estRes || null
+          aiPanelCache.set(pid, { riskData: nextRisk, estimateData: nextEst, ts: Date.now() })
+          setRiskData(nextRisk)
+          setEstimateData(nextEst)
         }
       })
       .finally(() => {
@@ -72,7 +99,7 @@ export default function AIIntelligencePanel({ projects = [], isFreelancer }) {
     return () => {
       cancelled = true
     }
-  }, [activeProject?.id])
+  }, [activeProject?.id, refreshTick])
 
   if (!activeProject) {
     return (
