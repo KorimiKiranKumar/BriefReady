@@ -1,4 +1,5 @@
-import React, { Suspense, lazy } from 'react'
+import { healthAPI } from './services/api'
+import React, { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { WebSocketProvider } from './context/WebSocketContext'
@@ -60,6 +61,9 @@ function LandingEntry() {
 }
 
 export default function App() {
+    useEffect(() => {
+    healthAPI.warmUp()
+  }, [])
   return (
     <AuthProvider>
       <BrowserRouter>
