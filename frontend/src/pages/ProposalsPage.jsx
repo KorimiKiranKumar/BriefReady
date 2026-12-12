@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Edit3,
@@ -30,14 +30,20 @@ const EMPTY_FORM = {
   ai_suggestion_origin: false,
 }
 
+const VALID_PROPOSAL_FILTERS = ['all', 'draft', 'pending_approval', 'approved', 'modification_requested', 'rejected']
+
 export default function ProposalsPage() {
   const { id: routeProjectId } = useParams()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const urlStatus = String(searchParams.get('status') || '').trim().toLowerCase()
 
   const [projects, setProjects] = useState([])
   const [selectedProjectId, setSelectedProjectId] = useState(routeProjectId || '')
   const [proposals, setProposals] = useState([])
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState(() =>
+    VALID_PROPOSAL_FILTERS.includes(urlStatus) ? urlStatus : 'all'
+  )
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 

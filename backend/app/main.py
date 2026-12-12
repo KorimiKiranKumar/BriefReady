@@ -4,26 +4,36 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 from .config import settings
-from .database import close_mongo_connection, connect_to_mongo, ping_db
+from .database import close_mongo_connection, connect_to_mongo, mongo, ping_db
+from .services.demo_service import ensure_demo_accounts_seeded
 from .routers import (
     activity,
     auth,
     briefs,
     clarifications,
+    communications,
     dashboard,
     deliverables,
+    estimations,
     freelancers,
     notifications,
     project_requests,
     projects,
     proposals,
+    risks,
     versions,
+    ws,
 )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await connect_to_mongo()
+    if mongo.db is not None and await ping_db():
+        try:
+            await ensure_demo_accounts_seeded(mongo.db)
+        except Exception:
+            pass
     yield
     await close_mongo_connection()
 
@@ -38,7 +48,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
+    allow_origin_regex=settings.cors_origin_regex or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -50,7 +60,7 @@ async def pymongo_exception_handler(request: Request, exc: PyMongoError):
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={
-            "detail": "Database connection unavailable. Please ensure MongoDB is running on port 27017.",
+            "detail": "Database service temporarily unavailable. Please try again in a moment.",
         },
     )
 
@@ -65,8 +75,12 @@ app.include_router(clarifications.router)
 app.include_router(deliverables.router)
 app.include_router(proposals.router)
 app.include_router(versions.router)
+app.include_router(estimations.router)
+app.include_router(risks.router)
+app.include_router(communications.router)
 app.include_router(notifications.router)
 app.include_router(activity.router)
+app.include_router(ws.router)
 
 
 @app.get("/", tags=["Health"])

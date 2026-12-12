@@ -10,6 +10,12 @@
   h1, h2, h3, h4 {
     @apply font-display tracking-tight;
   }
+
+  /* Prevent Microsoft Edge / Chromium from rendering a second built-in reveal eye over custom toggles */
+  input[type='password']::-ms-reveal,
+  input[type='password']::-ms-clear {
+    display: none;
+  }
 }
 
 @layer components {

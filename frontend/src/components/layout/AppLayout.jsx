@@ -376,9 +376,16 @@ export default function AppLayout() {
           <div className="rounded-xl bg-white/10 backdrop-blur-sm p-3 border border-white/10">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-white truncate">{user?.name}</span>
-              <span className="rounded-md bg-violet-400/25 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-100 shrink-0">
-                {user?.role}
-              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                {user?.is_demo && (
+                  <span className="rounded-md bg-fuchsia-400/25 border border-fuchsia-300/30 px-1.5 py-0.5 text-[9px] font-bold uppercase text-fuchsia-100">
+                    Demo
+                  </span>
+                )}
+                <span className="rounded-md bg-violet-400/25 px-2 py-0.5 text-[10px] font-bold uppercase text-violet-100">
+                  {user?.role}
+                </span>
+              </div>
             </div>
             <p className="mt-0.5 text-[11px] text-violet-200/75 truncate">{user?.email}</p>
             <button
@@ -557,11 +564,15 @@ export default function AppLayout() {
               title={
                 ws?.wsStatus === 'connected'
                   ? 'Real-time WebSocket synchronization active'
-                  : 'Using automatic REST fallback while reconnecting'
+                  : ws?.wsStatus === 'disconnected'
+                  ? 'WebSocket disconnected (using automatic REST fallback)'
+                  : 'Using automatic REST fallback while connecting'
               }
-              className={`hidden xl:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
                 ws?.wsStatus === 'connected'
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : ws?.wsStatus === 'disconnected'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
                   : 'bg-amber-50 text-amber-700 border-amber-200'
               }`}
             >
@@ -573,7 +584,11 @@ export default function AppLayout() {
               ) : (
                 <>
                   <WifiOff className="h-3 w-3" />
-                  {ws?.wsStatus === 'reconnecting' ? 'Reconnecting' : 'Connecting...'}
+                  {ws?.wsStatus === 'reconnecting'
+                    ? 'Reconnecting'
+                    : ws?.wsStatus === 'disconnected'
+                    ? 'Offline'
+                    : 'Connecting...'}
                 </>
               )}
             </span>

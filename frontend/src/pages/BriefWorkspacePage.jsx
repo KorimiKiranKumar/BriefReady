@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   AlertTriangle,
@@ -37,11 +37,14 @@ import { extractErrorMessage, formatCurrency, formatDate } from '../utils/format
 
 export default function BriefWorkspacePage() {
   const { id: routeProjectId } = useParams()
+  const [searchParams] = useSearchParams()
+  const preferPendingScope = searchParams.get('pending_scope') === '1'
+  const queryProjectId = searchParams.get('projectId') || ''
   const { user } = useAuth()
   const isFreelancer = String(user?.role || '').trim().toLowerCase() === 'freelancer'
 
   const [projects, setProjects] = useState([])
-  const [selectedId, setSelectedId] = useState(routeProjectId || '')
+  const [selectedId, setSelectedId] = useState(routeProjectId || queryProjectId || '')
   const [project, setProject] = useState(null)
   const [briefDoc, setBriefDoc] = useState(null)
   const [deliverables, setDeliverables] = useState([])
@@ -94,7 +97,10 @@ export default function BriefWorkspacePage() {
       .list({ include_archived: false })
       .then(async (list) => {
         setProjects(list)
-        const activeId = routeProjectId || selectedId || list[0]?.id || ''
+        const pendingScopeProj = list.find((p) => p.initial_scope_status === 'pending_client_approval')
+        const revisionScopeProj = list.find((p) => p.initial_scope_status === 'revision_requested')
+        const smartProj = preferPendingScope ? pendingScopeProj : pendingScopeProj || revisionScopeProj
+        const activeId = routeProjectId || queryProjectId || selectedId || smartProj?.id || list[0]?.id || ''
         setSelectedId(activeId)
         if (activeId) await loadWorkspace(activeId)
       })

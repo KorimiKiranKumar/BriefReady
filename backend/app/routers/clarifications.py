@@ -12,6 +12,8 @@ from ..models.clarification import (
 )
 from ..services.audit_service import create_notification, record_activity, resolve_client_user_id
 from ..services.auth_service import new_id, normalize_role, utc_now_iso
+from ..services.risk_service import trigger_deterministic_risk_refresh
+from ..services.ws_manager import ws_manager
 
 router = APIRouter(tags=["Clarification Questions"])
 
@@ -137,6 +139,18 @@ async def create_clarifications(
         link=f"/projects/{project_id}/clarifications",
     )
 
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="clarification_asked",
+        actor=current_user,
+        title=f"New Clarification Questions ({len(docs)})",
+        message=f"{current_user['name']} sent {len(docs)} question(s) on {project['name']}.",
+        link=f"/projects/{project_id}/clarifications",
+        data={"count": len(docs)},
+    )
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
+
     return docs
 
 
@@ -202,6 +216,18 @@ async def answer_clarification(
         link=f"/projects/{project_id}/clarifications",
     )
 
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="clarification_answered",
+        actor=current_user,
+        title=f"Clarification Answered: {project['name']}",
+        message=f"{current_user['name']} answered: {answer_text[:100]}",
+        link=f"/projects/{project_id}/clarifications",
+        data={"clarification_id": clarification_id},
+    )
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
+
     updated = await db.clarifications.find_one({"id": clarification_id}, {"_id": 0})
     return _normalize_clarification(updated, project["name"])
 
@@ -264,6 +290,17 @@ async def client_request_further_clarification(
         title=f"Client Needs Clarification: {project['name']}",
         message=f"{current_user['name']}: {msg[:100]}",
         link=f"/projects/{project_id}/clarifications",
+    )
+
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="clarification_requested",
+        actor=current_user,
+        title=f"Client Needs Clarification: {project['name']}",
+        message=f"{current_user['name']}: {msg[:100]}",
+        link=f"/projects/{project_id}/clarifications",
+        data={"clarification_id": clarification_id},
     )
 
     updated = await db.clarifications.find_one({"id": clarification_id}, {"_id": 0})
@@ -330,6 +367,17 @@ async def freelancer_follow_up_clarification(
         link=f"/projects/{project_id}/clarifications",
     )
 
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="clarification_follow_up",
+        actor=current_user,
+        title=f"Follow-Up Clarification: {project['name']}",
+        message=f"{current_user['name']}: {msg[:100]}",
+        link=f"/projects/{project_id}/clarifications",
+        data={"clarification_id": clarification_id},
+    )
+
     updated = await db.clarifications.find_one({"id": clarification_id}, {"_id": 0})
     return _normalize_clarification(updated, project["name"])
 
@@ -388,6 +436,17 @@ async def apply_clarification_to_brief(
         action="clarification_applied",
         summary=f"Updated brief with clarified requirement: '{payload.clarified_requirement.strip()[:80]}'",
         metadata={"clarification_id": clarification_id},
+    )
+
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="clarification_applied",
+        actor=current_user,
+        title=f"Brief Updated from Clarification",
+        message=f"Added clarified requirement to {project['name']}.",
+        link=f"/projects/{project_id}/brief",
+        data={"clarification_id": clarification_id},
     )
 
     updated = await db.clarifications.find_one({"id": clarification_id}, {"_id": 0})

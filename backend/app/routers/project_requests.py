@@ -8,6 +8,7 @@ from ..dependencies import get_current_user, require_role
 from ..models.project_request import ProjectRequestCreate, ProjectRequestOut, ProjectRequestReject
 from ..services.audit_service import create_notification, record_activity
 from ..services.auth_service import new_id, utc_now_iso
+from ..services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api/project-requests", tags=["Project Requests"])
 
@@ -92,6 +93,11 @@ async def create_project_request(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Selected freelancer account was not found.",
         )
+    if bool(freelancer.get("is_demo", False)) != bool(current_user.get("is_demo", False)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo accounts and real accounts are isolated and cannot send cross-mode requests.",
+        )
 
     now = utc_now_iso()
     req_id = new_id()
@@ -143,6 +149,16 @@ async def create_project_request(
         notif_type="new_project_request",
         title=f"New Project Request: {doc['project_title']}",
         message=f"{current_user['name']} sent you a project request ({doc['currency']}{doc['budget']:,.0f}, due {doc['expected_deadline']}).",
+        link="/freelancer/requests",
+    )
+
+    await ws_manager.send_request_event(
+        target_user_ids={freelancer["id"], current_user["id"]},
+        event="project_request_created",
+        request_doc=doc,
+        actor=current_user,
+        title=f"New Project Request: {doc['project_title']}",
+        message=f"{current_user['name']} sent a request ({doc['currency']}{doc['budget']:,.0f}).",
         link="/freelancer/requests",
     )
 
@@ -282,6 +298,15 @@ async def accept_project_request(
     )
 
     updated_req = await db.project_requests.find_one({"id": request_id}, {"_id": 0})
+    await ws_manager.send_request_event(
+        target_user_ids={req["client_id"], current_user["id"]},
+        event="project_request_accepted",
+        request_doc=updated_req,
+        actor=current_user,
+        title=f"Request Accepted: {project_doc['name']}",
+        message=f"{current_user['name']} accepted '{project_doc['name']}'.",
+        link=f"/projects/{project_id}",
+    )
     return {
         "request": _strip_attachment_bytes(updated_req),
         "project": {k: v for k, v in project_doc.items() if k != "_id"},
@@ -328,4 +353,13 @@ async def reject_project_request(
     )
 
     updated = await db.project_requests.find_one({"id": request_id}, {"_id": 0})
+    await ws_manager.send_request_event(
+        target_user_ids={req["client_id"], current_user["id"]},
+        event="project_request_rejected",
+        request_doc=updated,
+        actor=current_user,
+        title=f"Request Declined: {req['project_title']}",
+        message=f"{current_user['name']} declined '{req['project_title']}'.",
+        link="/client/requests",
+    )
     return _strip_attachment_bytes(updated)

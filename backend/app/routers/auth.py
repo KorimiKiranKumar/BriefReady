@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from ..database import get_db
 from ..dependencies import get_current_user
-from ..models.user import PasswordChange, TokenResponse, UserLogin, UserOut, UserRegister, UserUpdate
+from ..models.user import DemoLoginRequest, PasswordChange, TokenResponse, UserLogin, UserOut, UserRegister, UserUpdate
 from ..services.auth_service import (
     create_access_token,
     hash_password,
@@ -11,6 +11,11 @@ from ..services.auth_service import (
     normalize_role,
     utc_now_iso,
     verify_password,
+)
+from ..services.demo_service import (
+    DEMO_CLIENT_ID,
+    DEMO_FREELANCER_ID,
+    ensure_demo_accounts_seeded,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -85,6 +90,24 @@ async def login(payload: UserLogin, db: AsyncIOMotorDatabase = Depends(get_db)):
         )
 
     role_norm = normalize_role(user["role"])
+    token = create_access_token(user["id"], email, role_norm)
+    return {"access_token": token, "token_type": "bearer", "user": _sanitize_user(user)}
+
+
+@router.post("/demo-login", response_model=TokenResponse)
+async def demo_login(payload: DemoLoginRequest, db: AsyncIOMotorDatabase = Depends(get_db)):
+    """Authenticate cleanly as an isolated Demo Client or Demo Freelancer without exposing passwords."""
+    await ensure_demo_accounts_seeded(db)
+    target_id = DEMO_CLIENT_ID if payload.role == "client" else DEMO_FREELANCER_ID
+    user = await db.users.find_one({"id": target_id, "is_demo": True})
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Demo account is currently unavailable.",
+        )
+
+    role_norm = normalize_role(user["role"])
+    email = user["email"].strip().lower()
     token = create_access_token(user["id"], email, role_norm)
     return {"access_token": token, "token_type": "bearer", "user": _sanitize_user(user)}
 

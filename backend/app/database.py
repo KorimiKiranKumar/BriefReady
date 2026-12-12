@@ -20,7 +20,7 @@ mongo = MongoManager()
 
 async def connect_to_mongo() -> None:
     """Initialize Motor client and attempt index setup without crashing startup if DB is offline."""
-    mongo.client = AsyncIOMotorClient(settings.mongodb_uri, serverSelectionTimeoutMS=5000)
+    mongo.client = AsyncIOMotorClient(settings.mongodb_uri, serverSelectionTimeoutMS=10000)
     mongo.db = mongo.client[settings.mongodb_db_name]
     try:
         await ensure_indexes(mongo.db)
@@ -101,3 +101,24 @@ async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
 
     await db.activity_logs.create_index("id", unique=True)
     await db.activity_logs.create_index([("project_id", 1), ("created_at", -1)])
+
+    await db.estimation_configs.create_index("id", unique=True)
+    await db.estimation_configs.create_index("scope_key", unique=True)
+
+    await db.project_estimates.create_index("id", unique=True)
+    await db.project_estimates.create_index([("project_id", 1), ("created_at", -1)])
+
+    await db.risk_configs.create_index("id", unique=True)
+    await db.risk_configs.create_index("scope_key", unique=True)
+
+    await db.project_risk_assessments.create_index("id", unique=True)
+    await db.project_risk_assessments.create_index([("project_id", 1), ("created_at", -1)])
+
+    await db.project_risk_actions.create_index("id", unique=True)
+    await db.project_risk_actions.create_index([("project_id", 1), ("risk_key", 1)], unique=True)
+
+    await db.project_messages.create_index("id", unique=True)
+    await db.project_messages.create_index([("project_id", 1), ("created_at", 1)])
+
+    await db.project_ideas.create_index("id", unique=True)
+    await db.project_ideas.create_index([("project_id", 1), ("created_at", -1)])

@@ -25,6 +25,7 @@ async def _enrich_freelancer(db: AsyncIOMotorDatabase, user: Dict[str, Any]) -> 
         "portfolio_url": user.get("portfolio_url", ""),
         "availability": user.get("availability", "available"),
         "bio": user.get("bio", ""),
+        "is_demo": bool(user.get("is_demo", False)),
         "completed_projects_count": completed_count,
         "active_projects_count": active_count,
         "created_at": user.get("created_at", ""),
@@ -40,8 +41,12 @@ async def list_freelancers(
     current_user: Dict[str, Any] = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
-    """List registered freelancers from MongoDB with search and filtering."""
-    query: Dict[str, Any] = {"role": "freelancer"}
+    """List registered freelancers from MongoDB with search, filtering, and demo-mode isolation."""
+    caller_is_demo = bool(current_user.get("is_demo", False))
+    query: Dict[str, Any] = {
+        "role": "freelancer",
+        "is_demo": True if caller_is_demo else {"$ne": True},
+    }
     if availability and availability != "all":
         query["availability"] = availability
     if min_experience is not None and min_experience > 0:
@@ -73,7 +78,15 @@ async def get_freelancer_profile(
     current_user: Dict[str, Any] = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_db),
 ):
-    doc = await db.users.find_one({"id": freelancer_id, "role": "freelancer"}, {"_id": 0, "password_hash": 0})
+    caller_is_demo = bool(current_user.get("is_demo", False))
+    doc = await db.users.find_one(
+        {
+            "id": freelancer_id,
+            "role": "freelancer",
+            "is_demo": True if caller_is_demo else {"$ne": True},
+        },
+        {"_id": 0, "password_hash": 0},
+    )
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Freelancer profile not found.")
     return await _enrich_freelancer(db, doc)

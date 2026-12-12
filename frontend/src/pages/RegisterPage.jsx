@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Briefcase,
   Building2,
+  Eye,
+  EyeOff,
   Globe,
   Lock,
   Mail,
@@ -22,6 +24,7 @@ export default function RegisterPage() {
     name: '',
     email: '',
     password: '',
+    confirm_password: '',
     role: initialRole,
     company: '',
     title: '',
@@ -34,6 +37,8 @@ export default function RegisterPage() {
   })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -44,6 +49,12 @@ export default function RegisterPage() {
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean)
+
+      if (form.password !== form.confirm_password) {
+        setError('Passwords do not match. Please confirm your password.')
+        setLoading(false)
+        return
+      }
 
       if (form.role === 'freelancer' && skills.length === 0) {
         setError('Please enter at least one skill (comma-separated, e.g. React, FastAPI, MongoDB).')
@@ -95,7 +106,7 @@ export default function RegisterPage() {
           </p>
 
           {error && (
-            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+            <div role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
               {error}
             </div>
           )}
@@ -294,19 +305,63 @@ export default function RegisterPage() {
               </>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password (min 6 chars)</label>
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder="Create a strong password"
-                  className="input-field pl-10"
-                />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="register-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Password (min 6 chars)
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                  <input
+                    id="register-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    placeholder="Create a strong password"
+                    className="input-field pl-10 pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-violet-50 hover:text-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="register-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                  <input
+                    id="register-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={form.confirm_password}
+                    onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
+                    placeholder="Re-enter your password"
+                    className="input-field pl-10 pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    aria-pressed={showConfirmPassword}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-violet-50 hover:text-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition"
+                  >
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
             </div>
 

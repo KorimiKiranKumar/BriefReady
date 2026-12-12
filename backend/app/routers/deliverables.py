@@ -6,6 +6,8 @@ from ..dependencies import get_authorized_project, get_current_user, require_rol
 from ..models.deliverable import DeliverableCreate, DeliverableOut, DeliverableUpdate
 from ..services.audit_service import record_activity
 from ..services.auth_service import new_id, utc_now_iso
+from ..services.risk_service import trigger_deterministic_risk_refresh
+from ..services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api/projects/{project_id}/deliverables", tags=["Deliverables"])
 
@@ -93,6 +95,17 @@ async def create_deliverable(
         action="deliverable_updated",
         summary=f"Added deliverable '{doc['title']}'",
     )
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="deliverable_updated",
+        actor=current_user,
+        title=f"Deliverable Added: {project['name']}",
+        message=f"Added '{doc['title']}' to deliverables.",
+        link=f"/projects/{project_id}/brief",
+        data={"deliverable_id": doc["id"]},
+    )
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
     return _normalize_deliverable(doc)
 
 
@@ -140,6 +153,17 @@ async def update_deliverable(
             action="deliverable_updated",
             summary=f"Updated deliverable '{updated['title']}' status to {updated['status']}",
         )
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="deliverable_updated",
+        actor=current_user,
+        title=f"Deliverable Updated: {project['name']}",
+        message=f"'{updated['title']}' is now {updated['status'].replace('_', ' ')}.",
+        link=f"/projects/{project_id}/brief",
+        data={"deliverable_id": deliverable_id, "status": updated["status"]},
+    )
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
     return updated
 
 
@@ -165,4 +189,15 @@ async def delete_deliverable(
         action="deliverable_updated",
         summary=f"Removed deliverable '{existing['title']}'",
     )
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="deliverable_updated",
+        actor=current_user,
+        title=f"Deliverable Removed: {project['name']}",
+        message=f"Removed '{existing['title']}' from deliverables.",
+        link=f"/projects/{project_id}/brief",
+        data={"deliverable_id": deliverable_id},
+    )
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
     return {"message": "Deliverable removed."}

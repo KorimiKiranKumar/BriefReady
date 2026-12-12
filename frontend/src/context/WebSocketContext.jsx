@@ -2,25 +2,53 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { useNavigate } from 'react-router-dom'
 import { Bell, CheckCircle2, Info, X } from 'lucide-react'
 import { useAuth } from './AuthContext'
+import { resolveApiBaseUrl } from '../services/api'
 
 const WebSocketContext = createContext(null)
 
-function buildWsUrl(token) {
-  const apiUrl = import.meta.env.VITE_API_URL
-  let base
-  if (apiUrl) {
-    base = apiUrl.replace(/\/+$/, '').replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
-  } else if (import.meta.env.DEV) {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    base = `${proto}//${window.location.host}`
+export function buildWsUrl(
+  token,
+  rawApiUrl = import.meta.env.VITE_API_URL,
+  rawWsUrl = import.meta.env.VITE_WS_URL,
+  isDev = import.meta.env.DEV
+) {
+  const cleanWsOverride = String(rawWsUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api\/ws$/i, '')
+    .replace(/\/api$/i, '')
+
+  let base = ''
+  if (cleanWsOverride) {
+    if (/^wss?:\/\//i.test(cleanWsOverride)) {
+      base = cleanWsOverride
+    } else if (/^https?:\/\//i.test(cleanWsOverride)) {
+      base = cleanWsOverride.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
+    } else {
+      const wsProto =
+        typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss://' : 'ws://'
+      base = `${wsProto}${cleanWsOverride}`
+    }
   } else {
-    base = 'ws://127.0.0.1:8000'
+    const apiBase = resolveApiBaseUrl(rawApiUrl, isDev)
+    if (apiBase) {
+      base = apiBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
+    } else if (isDev && typeof window !== 'undefined') {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      base = `${proto}//${window.location.host}`
+    } else {
+      return null
+    }
+  }
+
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    base = base.replace(/^ws:\/\//i, 'wss://')
   }
   return `${base}/api/ws?token=${encodeURIComponent(token)}`
 }
 
 export function WebSocketProvider({ children }) {
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const navigate = useNavigate()
 
   const [wsStatus, setWsStatus] = useState('disconnected') // connecting | connected | reconnecting | disconnected
@@ -96,6 +124,8 @@ export function WebSocketProvider({ children }) {
 
   useEffect(() => {
     unmountedRef.current = false
+    if (authLoading) return undefined
+
     const token = sessionStorage.getItem('briefready_token') || localStorage.getItem('briefready_token')
 
     if (!user || !token) {
@@ -106,17 +136,35 @@ export function WebSocketProvider({ children }) {
         wsRef.current = null
       }
       setWsStatus('disconnected')
-      return
+      return undefined
+    }
+
+    const wsUrl = buildWsUrl(token)
+    if (!wsUrl) {
+      clearTimers()
+      setWsStatus('disconnected')
+      return undefined
     }
 
     const connect = () => {
       if (unmountedRef.current) return
-      if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+      if (
+        wsRef.current &&
+        (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)
+      ) {
         return
       }
 
       setWsStatus(attemptRef.current > 0 ? 'reconnecting' : 'connecting')
-      const ws = new WebSocket(buildWsUrl(token))
+      const activeToken =
+        sessionStorage.getItem('briefready_token') || localStorage.getItem('briefready_token') || token
+      const targetUrl = buildWsUrl(activeToken)
+      if (!targetUrl) {
+        setWsStatus('disconnected')
+        return
+      }
+
+      const ws = new WebSocket(targetUrl)
       wsRef.current = ws
 
       ws.onopen = () => {
@@ -160,7 +208,7 @@ export function WebSocketProvider({ children }) {
       }
 
       ws.onerror = () => {
-        // Error leads into onclose which handles reconnect
+        // Error leads into onclose which schedules reconnect
       }
 
       ws.onclose = (closeEvt) => {
@@ -180,9 +228,25 @@ export function WebSocketProvider({ children }) {
       }
     }
 
+    // Retry immediately once REST wakes a sleeping Render/Railway instance
+    const handleApiReady = (e) => {
+      if (e?.detail?.status !== 'ready' || unmountedRef.current) return
+      const cur = wsRef.current
+      if (!cur || cur.readyState === WebSocket.CLOSED) {
+        if (reconnectTimerRef.current) {
+          clearTimeout(reconnectTimerRef.current)
+          reconnectTimerRef.current = null
+        }
+        attemptRef.current = 0
+        connect()
+      }
+    }
+
+    window.addEventListener('briefready:api-status', handleApiReady)
     connect()
 
     return () => {
+      window.removeEventListener('briefready:api-status', handleApiReady)
       unmountedRef.current = true
       clearTimers()
       if (wsRef.current) {
@@ -191,7 +255,7 @@ export function WebSocketProvider({ children }) {
         wsRef.current = null
       }
     }
-  }, [user, sendFrame, pushToast])
+  }, [user, authLoading, sendFrame, pushToast])
 
   return (
     <WebSocketContext.Provider
@@ -227,7 +291,13 @@ export function WebSocketProvider({ children }) {
                     isPositive ? 'bg-emerald-50 text-emerald-600' : 'bg-electric-50 text-electric-600'
                   }`}
                 >
-                  {isPositive ? <CheckCircle2 className="h-4 w-4" /> : t.event ? <Bell className="h-4 w-4" /> : <Info className="h-4 w-4" />}
+                  {isPositive ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : t.event ? (
+                    <Bell className="h-4 w-4" />
+                  ) : (
+                    <Info className="h-4 w-4" />
+                  )}
                 </div>
                 <button
                   type="button"

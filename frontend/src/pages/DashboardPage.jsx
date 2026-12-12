@@ -103,6 +103,7 @@ export default function DashboardPage() {
 
   const isFreelancer = String(user?.role || '').trim().toLowerCase() === 'freelancer'
   const kpis = data?.kpis || {}
+  const actionTargets = data?.action_targets || {}
   const charts = data?.charts || {}
   const recentProjects = data?.recent_projects || []
   const recentRequests = data?.recent_requests || []
@@ -111,6 +112,10 @@ export default function DashboardPage() {
   const pendingActions = useMemo(() => {
     const items = []
     if (isFreelancer) {
+      const clarActionCount = kpis.freelancer_clarifications ?? kpis.pending_clarifications ?? 0
+      const ideaActionCount = kpis.pending_ideas_for_me ?? kpis.pending_ideas ?? 0
+      const revisionCount = kpis.revision_requested_scopes ?? 0
+
       if ((kpis.pending_requests ?? 0) > 0) {
         items.push({
           key: 'req',
@@ -118,7 +123,7 @@ export default function DashboardPage() {
           detail: 'Client requests waiting for your acceptance or response.',
           count: kpis.pending_requests,
           badgeStatus: 'pending',
-          to: '/freelancer/requests',
+          to: '/freelancer/requests?status=pending',
           cta: 'Review Requests',
           icon: Inbox,
           tone: 'border-violet-200 bg-lavender-50',
@@ -126,55 +131,68 @@ export default function DashboardPage() {
         })
       }
       if ((kpis.modification_requested ?? 0) > 0) {
+        const modPid = actionTargets.modification_requested_project_id
         items.push({
           key: 'mod',
           title: 'Modifications Requested',
           detail: 'Update proposal scope or estimates requested by the client.',
           count: kpis.modification_requested,
           badgeStatus: 'modification_requested',
-          to: '/proposals',
+          to: modPid
+            ? `/projects/${modPid}/proposals?status=modification_requested`
+            : '/proposals?status=modification_requested',
           cta: 'Update Proposals',
           icon: ClipboardList,
           tone: 'border-fuchsia-200 bg-fuchsia-50/50',
           iconTone: 'bg-fuchsia-100 text-fuchsia-700',
         })
       }
-      if ((kpis.pending_clarifications ?? 0) > 0) {
+      if ((kpis.revision_requested_scopes ?? 0) > 0) {
+        const revPid = actionTargets.revision_requested_project_id
+        const revFirst = actionTargets.revision_requested_first_project_id
+        items.push({
+          key: 'scope_rev',
+          title: 'Scope Revisions Requested',
+          detail: 'Update initial project brief and deliverables based on client feedback.',
+          count: revisionCount,
+          badgeStatus: 'revision_requested',
+          to: revPid ? `/projects/${revPid}/brief` : revFirst ? `/briefs?projectId=${revFirst}` : '/briefs',
+          cta: 'Revise Scope',
+          icon: ShieldCheck,
+          tone: 'border-amber-200 bg-amber-50/50',
+          iconTone: 'bg-amber-100 text-amber-700',
+        })
+      }
+      if (clarActionCount > 0) {
+        const clarPid = actionTargets.freelancer_clarifications_project_id
+        const clarFirst = actionTargets.freelancer_clarifications_first_project_id
         items.push({
           key: 'clar',
           title: 'Open Clarification Questions',
-          detail: 'Clarifications awaiting follow-up or brief application.',
-          count: kpis.pending_clarifications,
+          detail: 'Clarifications needing your follow-up or ready to apply to the brief.',
+          count: clarActionCount,
           badgeStatus: 'in_progress',
-          to: '/clarifications',
+          to: clarPid
+            ? `/projects/${clarPid}/clarifications`
+            : clarFirst
+            ? `/clarifications?projectId=${clarFirst}`
+            : '/clarifications',
           cta: 'Open Clarifications',
           icon: MessageCircleQuestion,
           tone: 'border-violet-200 bg-violet-50/50',
           iconTone: 'bg-violet-100 text-violet-700',
         })
       }
-      if ((kpis.pending_approvals ?? 0) > 0) {
-        items.push({
-          key: 'app',
-          title: 'Pending Client Approvals',
-          detail: 'Submitted feature proposals awaiting client decision.',
-          count: kpis.pending_approvals,
-          badgeStatus: 'pending_approval',
-          to: '/approval-status',
-          cta: 'Track Approvals',
-          icon: Clock,
-          tone: 'border-amber-200 bg-amber-50/50',
-          iconTone: 'bg-amber-100 text-amber-700',
-        })
-      }
-      if ((kpis.pending_ideas ?? 0) > 0) {
+      if (ideaActionCount > 0) {
+        const ideaPid = actionTargets.pending_ideas_project_id
+        const ideaFirst = actionTargets.pending_ideas_first_project_id
         items.push({
           key: 'ideas',
           title: 'Idea Suggestions',
-          detail: 'Pending client or freelancer ideas waiting on review.',
-          count: kpis.pending_ideas,
+          detail: 'Pending client ideas waiting on your approval or review.',
+          count: ideaActionCount,
           badgeStatus: 'Pending',
-          to: '/ideas',
+          to: ideaPid ? `/projects/${ideaPid}/ideas` : ideaFirst ? `/ideas?projectId=${ideaFirst}` : '/ideas',
           cta: 'Review Ideas',
           icon: Lightbulb,
           tone: 'border-amber-200 bg-amber-50/40',
@@ -182,13 +200,14 @@ export default function DashboardPage() {
         })
       }
       if ((kpis.unread_messages ?? 0) > 0) {
+        const msgPid = actionTargets.unread_messages_project_id
         items.push({
           key: 'msg',
           title: 'Unread Project Messages',
           detail: 'New messages from clients in your assigned project chats.',
           count: kpis.unread_messages,
           badgeStatus: 'pending',
-          to: '/messages',
+          to: msgPid ? `/projects/${msgPid}/messages` : '/messages',
           cta: 'Reply Now',
           icon: MessageSquare,
           tone: 'border-violet-200 bg-violet-50/60',
@@ -196,14 +215,21 @@ export default function DashboardPage() {
         })
       }
     } else {
+      const clientIdeaActionCount = kpis.pending_ideas_for_me ?? kpis.pending_ideas ?? 0
       if ((kpis.pending_initial_scope ?? 0) > 0) {
+        const scopePid = actionTargets.pending_initial_scope_project_id
+        const scopeFirst = actionTargets.pending_initial_scope_first_project_id
         items.push({
           key: 'scope',
           title: 'Initial Scope Reviews',
           detail: 'Freelancer briefs awaiting your sign-off to lock Version 1.',
           count: kpis.pending_initial_scope,
           badgeStatus: 'pending_client_approval',
-          to: '/client-portal',
+          to: scopePid
+            ? `/projects/${scopePid}/brief`
+            : scopeFirst
+            ? `/briefs?pending_scope=1&projectId=${scopeFirst}`
+            : '/briefs?pending_scope=1',
           cta: 'Review Scope',
           icon: ShieldCheck,
           tone: 'border-violet-200 bg-lavender-50',
@@ -211,13 +237,19 @@ export default function DashboardPage() {
         })
       }
       if ((kpis.pending_approvals ?? 0) > 0) {
+        const propPid = actionTargets.pending_approvals_project_id
+        const propFirst = actionTargets.pending_approvals_first_project_id
         items.push({
           key: 'prop_app',
           title: 'Pending Feature Approvals',
           detail: 'Feature proposals with cost and timeline impact await your decision.',
           count: kpis.pending_approvals,
           badgeStatus: 'pending_approval',
-          to: '/client-portal',
+          to: propPid
+            ? `/projects/${propPid}/portal`
+            : propFirst
+            ? `/client-portal?projectId=${propFirst}`
+            : '/client-portal',
           cta: 'Review & Approve',
           icon: ClipboardList,
           tone: 'border-amber-200 bg-amber-50/50',
@@ -225,27 +257,35 @@ export default function DashboardPage() {
         })
       }
       if ((kpis.pending_clarifications ?? 0) > 0) {
+        const clarPid = actionTargets.pending_clarifications_project_id
+        const clarFirst = actionTargets.pending_clarifications_first_project_id
         items.push({
           key: 'clar',
           title: 'Clarification Questions to Answer',
           detail: 'Your freelancer needs answers before locking scope.',
           count: kpis.pending_clarifications,
           badgeStatus: 'pending',
-          to: '/clarifications',
+          to: clarPid
+            ? `/projects/${clarPid}/clarifications`
+            : clarFirst
+            ? `/clarifications?projectId=${clarFirst}`
+            : '/clarifications',
           cta: 'Answer Questions',
           icon: MessageCircleQuestion,
           tone: 'border-violet-200 bg-violet-50/50',
           iconTone: 'bg-violet-100 text-violet-700',
         })
       }
-      if ((kpis.pending_ideas ?? 0) > 0) {
+      if (clientIdeaActionCount > 0) {
+        const ideaPid = actionTargets.pending_ideas_project_id
+        const ideaFirst = actionTargets.pending_ideas_first_project_id
         items.push({
           key: 'ideas',
           title: 'Idea Suggestions',
-          detail: 'Pending product ideas awaiting approval or feedback.',
-          count: kpis.pending_ideas,
+          detail: 'Pending freelancer ideas awaiting your approval or feedback.',
+          count: clientIdeaActionCount,
           badgeStatus: 'Pending',
-          to: '/ideas',
+          to: ideaPid ? `/projects/${ideaPid}/ideas` : ideaFirst ? `/ideas?projectId=${ideaFirst}` : '/ideas',
           cta: 'Review Ideas',
           icon: Lightbulb,
           tone: 'border-amber-200 bg-amber-50/40',
@@ -253,41 +293,39 @@ export default function DashboardPage() {
         })
       }
       if ((kpis.unread_messages ?? 0) > 0) {
+        const msgPid = actionTargets.unread_messages_project_id
         items.push({
           key: 'msg',
           title: 'Unread Project Messages',
           detail: 'New messages from your freelancers awaiting reply.',
           count: kpis.unread_messages,
           badgeStatus: 'pending',
-          to: '/messages',
+          to: msgPid ? `/projects/${msgPid}/messages` : '/messages',
           cta: 'Open Chat',
           icon: MessageSquare,
           tone: 'border-violet-200 bg-violet-50/60',
           iconTone: 'bg-violet-100 text-violet-700',
         })
       }
-      if ((kpis.pending_requests ?? 0) > 0) {
-        items.push({
-          key: 'req',
-          title: 'Pending Project Requests',
-          detail: 'Requests sent to freelancers awaiting acceptance.',
-          count: kpis.pending_requests,
-          badgeStatus: 'pending',
-          to: '/client/requests',
-          cta: 'Track Requests',
-          icon: Send,
-          tone: 'border-slate-200 bg-slate-50/80',
-          iconTone: 'bg-slate-200 text-slate-700',
-        })
-      }
     }
     return items
-  }, [isFreelancer, kpis])
+  }, [isFreelancer, kpis, actionTargets])
 
   const pendingActionsTotal = useMemo(
     () => pendingActions.reduce((sum, item) => sum + Number(item.count || 0), 0),
     [pendingActions]
   )
+
+  const handlePendingActionsCardClick = () => {
+    if (pendingActions.length === 1) {
+      navigate(pendingActions[0].to)
+      return
+    }
+    const section = document.getElementById('pending-actions-section')
+    if (section && typeof section.scrollIntoView === 'function') {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
 
   // Real upcoming deadlines derived from assigned projects
   const upcomingDeadlinesInfo = useMemo(() => {
@@ -468,7 +506,7 @@ export default function DashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {isFreelancer ? (
               <>
-                <Link to="/freelancer/requests" className="btn-primary">
+                <Link to="/freelancer/requests?status=pending" className="btn-primary">
                   <Inbox className="h-4 w-4" />
                   Incoming Requests ({kpis.pending_requests ?? 0})
                 </Link>
@@ -487,11 +525,29 @@ export default function DashboardPage() {
                   <Users className="h-4 w-4" />
                   Find Freelancers
                 </Link>
-                <Link to="/client-portal" className="btn-cyan">
+                <Link
+                  to={
+                    actionTargets.pending_approvals_project_id
+                      ? `/projects/${actionTargets.pending_approvals_project_id}/portal`
+                      : actionTargets.pending_approvals_first_project_id
+                      ? `/client-portal?projectId=${actionTargets.pending_approvals_first_project_id}`
+                      : '/client-portal'
+                  }
+                  className="btn-cyan"
+                >
                   <ShieldCheck className="h-4 w-4" />
                   Feature Approvals ({kpis.pending_approvals ?? 0})
                 </Link>
-                <Link to="/clarifications" className="btn-secondary">
+                <Link
+                  to={
+                    actionTargets.pending_clarifications_project_id
+                      ? `/projects/${actionTargets.pending_clarifications_project_id}/clarifications`
+                      : actionTargets.pending_clarifications_first_project_id
+                      ? `/clarifications?projectId=${actionTargets.pending_clarifications_first_project_id}`
+                      : '/clarifications'
+                  }
+                  className="btn-secondary"
+                >
                   <MessageCircleQuestion className="h-4 w-4 text-violet-600" />
                   Clarifications ({kpis.pending_clarifications ?? 0})
                 </Link>
@@ -558,12 +614,13 @@ export default function DashboardPage() {
         </Link>
 
         {/* Medium Bento Card: Pending Actions */}
-        <Link
-          to={isFreelancer ? '/freelancer/requests' : '/client-portal'}
-          className="md:col-span-4 saas-card relative overflow-hidden p-5 sm:p-6 hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-elevated group flex flex-col justify-between"
+        <button
+          type="button"
+          onClick={handlePendingActionsCardClick}
+          className="md:col-span-4 saas-card relative overflow-hidden p-5 sm:p-6 hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-elevated group flex flex-col justify-between text-left"
         >
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start justify-between gap-3 w-full">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-amber-700">Pending Actions</span>
               <div className="mt-2 flex items-baseline gap-2.5">
@@ -594,7 +651,7 @@ export default function DashboardPage() {
               ))
             )}
           </div>
-        </Link>
+        </button>
 
         {/* Right Compact Bento Stack: Unread Notifications + Upcoming Deadlines */}
         <div className="md:col-span-3 flex flex-col gap-4">
@@ -745,7 +802,11 @@ export default function DashboardPage() {
       </div>
 
       {/* 4. Pending Actions Detail Section */}
-      <section aria-labelledby="pending-actions-heading" className="saas-card p-5 sm:p-6 space-y-4">
+      <section
+        id="pending-actions-section"
+        aria-labelledby="pending-actions-heading"
+        className="saas-card p-5 sm:p-6 space-y-4 scroll-mt-20"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
@@ -763,9 +824,14 @@ export default function DashboardPage() {
             </div>
           </div>
           {pendingActions.length > 0 && (
-            <span className="self-start sm:self-auto rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">
-              {pendingActions.length} action {pendingActions.length === 1 ? 'area' : 'areas'} pending
-            </span>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                {pendingActionsTotal} pending {pendingActionsTotal === 1 ? 'item' : 'items'}
+              </span>
+              <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-800">
+                {pendingActions.length} action {pendingActions.length === 1 ? 'area' : 'areas'} pending
+              </span>
+            </div>
           )}
         </div>
 

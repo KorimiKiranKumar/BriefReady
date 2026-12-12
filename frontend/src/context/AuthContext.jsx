@@ -79,6 +79,14 @@ export function AuthProvider({ children }) {
     return normalized
   }
 
+  const demoLogin = async (role) => {
+    const normalizedRole = String(role || '').trim().toLowerCase()
+    const res = await authAPI.demoLogin(normalizedRole)
+    const normalized = saveSession(res.access_token, res.user)
+    setUser(normalized)
+    return normalized
+  }
+
   const register = async (payload) => {
     const res = await authAPI.register({
       ...payload,
@@ -104,7 +112,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, demoLogin, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )

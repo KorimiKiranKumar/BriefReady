@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -21,11 +21,13 @@ import { extractErrorMessage, formatCurrency, formatDate, formatDateTime } from 
 
 export default function ClientPortalPage() {
   const { id: routeProjectId } = useParams()
+  const [searchParams] = useSearchParams()
+  const queryProjectId = searchParams.get('projectId') || ''
   const { user } = useAuth()
   const isClient = user?.role === 'client'
 
   const [projects, setProjects] = useState([])
-  const [selectedProjectId, setSelectedProjectId] = useState(routeProjectId || '')
+  const [selectedProjectId, setSelectedProjectId] = useState(routeProjectId || queryProjectId || '')
   const [briefDoc, setBriefDoc] = useState(null)
   const [proposals, setProposals] = useState([])
   const [loading, setLoading] = useState(true)
@@ -43,7 +45,17 @@ export default function ClientPortalPage() {
     try {
       const projList = await projectsAPI.list({ include_archived: false })
       setProjects(projList)
-      const activePid = pidOverride || routeProjectId || selectedProjectId || projList[0]?.id || ''
+      const smartPendingProj =
+        projList.find((p) => (p.pending_proposals_count || 0) > 0) ||
+        projList.find((p) => p.initial_scope_status === 'pending_client_approval')
+      const activePid =
+        pidOverride ||
+        routeProjectId ||
+        queryProjectId ||
+        selectedProjectId ||
+        smartPendingProj?.id ||
+        projList[0]?.id ||
+        ''
       setSelectedProjectId(activePid)
 
       if (activePid) {
@@ -199,7 +211,13 @@ export default function ClientPortalPage() {
                   <strong>{formatDate(activeProject.deadline)}</strong> ({activeProject.duration_days} days)
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {isClient && activeProject.initial_scope_status === 'pending_client_approval' && (
+                  <Link to={`/projects/${activeProject.id}/brief`} className="btn-primary text-xs">
+                    <ShieldCheck className="h-4 w-4" />
+                    Approve Initial Scope
+                  </Link>
+                )}
                 <Link to={`/projects/${activeProject.id}/brief`} className="btn-secondary text-xs">
                   <FileText className="h-4 w-4" />
                   View Full Brief

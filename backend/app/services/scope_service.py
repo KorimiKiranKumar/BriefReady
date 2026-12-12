@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 from motor.motor_asyncio import AsyncIOMotorDatabase
-from .auth_service import new_id, utc_now_iso
+from .auth_service import new_id, normalize_role, utc_now_iso
 from .audit_service import create_notification, record_activity
+from .ws_manager import ws_manager
 
 
 def add_days_to_date(date_str: str, days: int) -> str:
@@ -247,18 +248,20 @@ async def apply_approved_proposal_to_scope(
     duration_after = orig_days + total_approved_days
     deadline_after = add_days_to_date(orig_deadline, total_approved_days)
 
+    approver_role = normalize_role(client_user.get("role"))
+    project_updates: Dict[str, Any] = {
+        "budget": budget_after,
+        "duration_days": duration_after,
+        "deadline": deadline_after,
+        "current_version": new_version,
+        "updated_at": now,
+    }
+    if approver_role == "client":
+        project_updates["client_id"] = client_user["id"]
+
     await db.projects.update_one(
         {"id": project_id},
-        {
-            "$set": {
-                "budget": budget_after,
-                "duration_days": duration_after,
-                "deadline": deadline_after,
-                "current_version": new_version,
-                "client_id": client_user["id"],
-                "updated_at": now,
-            }
-        },
+        {"$set": project_updates},
     )
 
     await db.feature_proposals.update_one(
@@ -293,7 +296,7 @@ async def apply_approved_proposal_to_scope(
         "feature_name": proposal["title"],
         "proposal_id": proposal["id"],
         "freelancer_name": proposal.get("proposed_by_name") or project.get("freelancer_name", ""),
-        "client_name": client_user["name"],
+        "client_name": project.get("client_name") or client_user["name"],
         "decision_date": now,
         "budget_before": budget_before,
         "budget_after": budget_after,
@@ -317,7 +320,7 @@ async def apply_approved_proposal_to_scope(
         project_name=project["name"],
         actor_id=client_user["id"],
         actor_name=client_user["name"],
-        actor_role="client",
+        actor_role=approver_role,
         action="client_approved",
         summary=f"Approved feature proposal '{proposal['title']}'",
         metadata={"proposal_id": proposal["id"], "comments": comments},
@@ -329,7 +332,7 @@ async def apply_approved_proposal_to_scope(
         project_name=project["name"],
         actor_id=client_user["id"],
         actor_name=client_user["name"],
-        actor_role="client",
+        actor_role=approver_role,
         action="scope_updated",
         summary=f"Official scope updated to {version_label} (+{len(added_deliv_titles)} deliverables)",
         metadata={"version_label": version_label, "feature_name": proposal["title"]},
@@ -342,7 +345,7 @@ async def apply_approved_proposal_to_scope(
             project_name=project["name"],
             actor_id=client_user["id"],
             actor_name=client_user["name"],
-            actor_role="client",
+            actor_role=approver_role,
             action="budget_changed",
             summary=f"Budget updated from {currency}{budget_before:,.0f} to {currency}{budget_after:,.0f} (+{currency}{add_cost:,.0f})",
             metadata={"budget_before": budget_before, "budget_after": budget_after},
@@ -355,7 +358,7 @@ async def apply_approved_proposal_to_scope(
             project_name=project["name"],
             actor_id=client_user["id"],
             actor_name=client_user["name"],
-            actor_role="client",
+            actor_role=approver_role,
             action="deadline_changed",
             summary=f"Deadline extended by +{add_days} day(s): {deadline_before} → {deadline_after}",
             metadata={
@@ -366,25 +369,46 @@ async def apply_approved_proposal_to_scope(
             },
         )
 
-    # Notify freelancer
-    await create_notification(
-        db,
-        user_id=project["freelancer_id"],
-        project_id=project_id,
-        notif_type="proposal_approved",
-        title=f"Proposal Approved: {proposal['title']}",
-        message=f"{client_user['name']} approved '{proposal['title']}' on {project['name']}. Scope updated to {version_label}.",
-        link=f"/projects/{project_id}/versions",
-    )
+    # Notify the other project party
+    notify_target_id = project.get("client_id") if approver_role == "freelancer" else project.get("freelancer_id")
+    if notify_target_id:
+        await create_notification(
+            db,
+            user_id=notify_target_id,
+            project_id=project_id,
+            notif_type="proposal_approved",
+            title=f"Proposal Approved: {proposal['title']}",
+            message=f"{client_user['name']} approved '{proposal['title']}' on {project['name']}. Scope updated to {version_label}.",
+            link=f"/projects/{project_id}/versions",
+        )
 
-    await create_notification(
+        await create_notification(
+            db,
+            user_id=notify_target_id,
+            project_id=project_id,
+            notif_type="scope_updated",
+            title=f"Official Scope Updated ({version_label})",
+            message=f"Budget: {currency}{budget_after:,.0f} | Deadline: {deadline_after} ({duration_after} days).",
+            link=f"/projects/{project_id}/comparison",
+        )
+
+    latest_proj_doc = await db.projects.find_one({"id": project_id}, {"_id": 0}) or project
+    await ws_manager.broadcast_project_event(
         db,
-        user_id=project["freelancer_id"],
-        project_id=project_id,
-        notif_type="scope_updated",
-        title=f"Official Scope Updated ({version_label})",
-        message=f"Budget: {currency}{budget_after:,.0f} | Deadline: {deadline_after} ({duration_after} days).",
-        link=f"/projects/{project_id}/comparison",
+        project=latest_proj_doc,
+        event="proposal_approved",
+        actor=client_user,
+        title=f"Proposal Approved ({version_label})",
+        message=f"{client_user['name']} approved '{proposal['title']}'. Budget: {currency}{budget_after:,.0f}, Deadline: {deadline_after}.",
+        link=f"/projects/{project_id}/versions",
+        data={
+            "proposal_id": proposal["id"],
+            "version_label": version_label,
+            "current_version": new_version,
+            "budget": budget_after,
+            "deadline": deadline_after,
+            "duration_days": duration_after,
+        },
     )
 
     return version_doc

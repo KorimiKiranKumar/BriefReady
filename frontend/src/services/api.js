@@ -1,7 +1,34 @@
 import axios from 'axios'
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '' : 'http://127.0.0.1:8000')
+export function resolveApiBaseUrl(
+  rawUrl = import.meta.env.VITE_API_URL,
+  isDev = import.meta.env.DEV
+) {
+  const cleaned = String(rawUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '')
+  if (cleaned) {
+    if (!/^https?:\/\//i.test(cleaned)) {
+      const proto =
+        typeof window !== 'undefined' && window.location.protocol === 'https:'
+          ? 'https://'
+          : 'http://'
+      return `${proto}${cleaned}`
+    }
+    return cleaned
+  }
+  if (isDev) return ''
+  if (
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ) {
+    return ''
+  }
+  return 'http://127.0.0.1:8000'
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -74,6 +101,7 @@ api.interceptors.response.use(
     if (
       status === 401 &&
       !reqUrl.includes('/api/auth/login') &&
+      !reqUrl.includes('/api/auth/demo-login') &&
       !reqUrl.includes('/api/auth/register')
     ) {
       sessionStorage.removeItem('briefready_token')
@@ -91,6 +119,7 @@ api.interceptors.response.use(
 export const authAPI = {
   register: (data) => api.post('/api/auth/register', data).then((r) => r.data),
   login: (data) => api.post('/api/auth/login', data).then((r) => r.data),
+  demoLogin: (role) => api.post('/api/auth/demo-login', { role }).then((r) => r.data),
   me: () => api.get('/api/auth/me').then((r) => r.data),
   updateMe: (data) => api.put('/api/auth/me', data).then((r) => r.data),
   changePassword: (data) => api.post('/api/auth/change-password', data).then((r) => r.data),

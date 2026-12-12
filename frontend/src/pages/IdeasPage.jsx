@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
@@ -20,12 +20,14 @@ import { extractErrorMessage, formatDateTime } from '../utils/formatters'
 
 export default function IdeasPage() {
   const { id: routeProjectId } = useParams()
+  const [searchParams] = useSearchParams()
+  const queryProjectId = searchParams.get('projectId') || ''
   const { user } = useAuth()
   const userRole = String(user?.role || '').trim().toLowerCase()
   const isFreelancer = userRole === 'freelancer'
 
   const [projects, setProjects] = useState([])
-  const [selectedId, setSelectedId] = useState(routeProjectId || '')
+  const [selectedId, setSelectedId] = useState(routeProjectId || queryProjectId || '')
   const [ideas, setIdeas] = useState([])
   const [statusFilter, setStatusFilter] = useState('All')
   const [loading, setLoading] = useState(true)
@@ -73,7 +75,7 @@ export default function IdeasPage() {
       .then((list) => {
         if (!active) return
         setProjects(list || [])
-        const chosen = routeProjectId || (list && list[0]?.id) || ''
+        const chosen = routeProjectId || queryProjectId || (list && list[0]?.id) || ''
         if (chosen) {
           setSelectedId(chosen)
           loadIdeas(chosen)

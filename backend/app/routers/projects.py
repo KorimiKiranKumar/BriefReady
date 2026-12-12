@@ -7,7 +7,9 @@ from ..dependencies import get_authorized_project, get_current_user, require_rol
 from ..models.project import ProjectCreate, ProjectOut, ProjectUpdate
 from ..services.audit_service import record_activity
 from ..services.auth_service import new_id, normalize_role, utc_now_iso
+from ..services.risk_service import trigger_deterministic_risk_refresh
 from ..services.scope_service import add_days_to_date
+from ..services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
@@ -205,6 +207,28 @@ async def update_project(
         await db.projects.update_one({"id": project_id}, {"$set": updates})
 
     updated = await db.projects.find_one({"id": project_id}, {"_id": 0})
+    if updates:
+        evt_name = (
+            "budget_updated"
+            if "budget" in updates
+            else ("deadline_updated" if "deadline" in updates else "project_updated")
+        )
+        await ws_manager.broadcast_project_event(
+            db,
+            project=updated,
+            event=evt_name,
+            actor=current_user,
+            title=f"Project Updated: {updated['name']}",
+            message=f"{current_user['name']} updated project details on {updated['name']}.",
+            link=f"/projects/{project_id}",
+            data={
+                "budget": updated.get("budget"),
+                "deadline": updated.get("deadline"),
+                "duration_days": updated.get("duration_days"),
+                "status": updated.get("status"),
+            },
+        )
+        await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
     return await _enrich_project(db, updated)
 
 
@@ -231,6 +255,16 @@ async def archive_project(
         summary=f"Changed project status to '{new_status}'",
     )
     updated = await db.projects.find_one({"id": project_id}, {"_id": 0})
+    await ws_manager.broadcast_project_event(
+        db,
+        project=updated,
+        event="project_updated",
+        actor=current_user,
+        title=f"Project Status Changed: {updated['name']}",
+        message=f"Project status changed to '{new_status}'.",
+        link=f"/projects/{project_id}",
+        data={"status": new_status},
+    )
     return await _enrich_project(db, updated)
 
 
@@ -247,6 +281,13 @@ async def delete_project(
     await db.deliverables.delete_many({"project_id": project_id})
     await db.feature_proposals.delete_many({"project_id": project_id})
     await db.scope_versions.delete_many({"project_id": project_id})
+    await db.project_estimates.delete_many({"project_id": project_id})
+    await db.estimation_configs.delete_many({"scope_key": f"project:{project_id}"})
+    await db.project_risk_assessments.delete_many({"project_id": project_id})
+    await db.project_risk_actions.delete_many({"project_id": project_id})
+    await db.risk_configs.delete_many({"scope_key": f"project:{project_id}"})
+    await db.project_messages.delete_many({"project_id": project_id})
+    await db.project_ideas.delete_many({"project_id": project_id})
     await db.notifications.delete_many({"project_id": project_id})
     await db.activity_logs.delete_many({"project_id": project_id})
     return {"message": "Project and all associated records deleted."}

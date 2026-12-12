@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -20,11 +20,13 @@ import { extractErrorMessage, formatDateTime } from '../utils/formatters'
 
 export default function ClarificationsPage() {
   const { id: routeProjectId } = useParams()
+  const [searchParams] = useSearchParams()
+  const queryProjectId = searchParams.get('projectId') || ''
   const { user } = useAuth()
   const isFreelancer = String(user?.role || '').trim().toLowerCase() === 'freelancer'
 
   const [projects, setProjects] = useState([])
-  const [selectedId, setSelectedId] = useState(routeProjectId || '')
+  const [selectedId, setSelectedId] = useState(routeProjectId || queryProjectId || '')
   const [items, setItems] = useState([])
   const [briefQuestions, setBriefQuestions] = useState([])
   const [draftQuestions, setDraftQuestions] = useState([{ question: '', context: '' }])
@@ -56,7 +58,8 @@ export default function ClarificationsPage() {
       .list({ include_archived: false })
       .then(async (projList) => {
         setProjects(projList)
-        const activeId = routeProjectId || selectedId || projList[0]?.id || ''
+        const smartProj = projList.find((p) => (p.pending_clarifications_count || 0) > 0)
+        const activeId = routeProjectId || queryProjectId || selectedId || smartProj?.id || projList[0]?.id || ''
         setSelectedId(activeId)
         if (activeId) await loadProjectData(activeId)
       })

@@ -14,6 +14,8 @@ from ..models.brief import (
 from ..services.ai_service import generate_ai_suggestions, generate_project_brief
 from ..services.audit_service import create_notification, record_activity, resolve_client_user_id
 from ..services.auth_service import new_id, utc_now_iso
+from ..services.risk_service import trigger_deterministic_risk_refresh
+from ..services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/api/projects/{project_id}/brief", tags=["AI Brief & Initial Scope"])
 
@@ -133,6 +135,15 @@ async def save_project_brief(
             action="brief_edited",
             summary="Saved draft project brief to workspace (awaiting client initial scope approval)",
         )
+        await ws_manager.broadcast_project_event(
+            db,
+            project=project,
+            event="brief_saved",
+            actor=current_user,
+            title=f"Project Brief Saved: {project['name']}",
+            message=f"{current_user['name']} saved the project brief workspace.",
+            link=f"/projects/{project_id}/brief",
+        )
         return brief_doc
 
     # Update existing brief; lock original_snapshot once client approves initial scope
@@ -189,6 +200,17 @@ async def save_project_brief(
         summary="Edited and saved project brief workspace",
     )
 
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="brief_saved",
+        actor=current_user,
+        title=f"Project Brief Updated: {project['name']}",
+        message=f"{current_user['name']} updated the project brief.",
+        link=f"/projects/{project_id}/brief",
+    )
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
+
     return await db.project_briefs.find_one({"project_id": project_id}, {"_id": 0})
 
 
@@ -242,6 +264,16 @@ async def share_initial_scope_for_approval(
         notif_type="initial_scope_shared",
         title=f"Initial Scope Ready for Approval: {project['name']}",
         message=f"{current_user['name']} finalized the project brief and shared it for your scope confirmation.",
+        link=f"/projects/{project_id}/brief",
+    )
+
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="initial_scope_shared",
+        actor=current_user,
+        title=f"Initial Scope Shared: {project['name']}",
+        message=f"{current_user['name']} shared the finalized brief for Version 1 approval.",
         link=f"/projects/{project_id}/brief",
     )
 
@@ -358,6 +390,17 @@ async def decide_initial_scope(
             message=f"{current_user['name']} approved the initial project scope (Version 1). Development can proceed!",
             link=f"/projects/{project_id}",
         )
+        await ws_manager.broadcast_project_event(
+            db,
+            project=project,
+            event="initial_scope_approved",
+            actor=current_user,
+            title=f"Initial Scope Locked (Version 1)",
+            message=f"{current_user['name']} confirmed Version 1 scope for {project['name']}.",
+            link=f"/projects/{project_id}",
+            data={"current_version": 1, "initial_scope_status": "approved"},
+        )
+        await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
         return {"initial_scope_status": "approved", "project_status": "active", "current_version": 1}
 
     # revision_requested
@@ -393,6 +436,17 @@ async def decide_initial_scope(
         title=f"Brief Revision Requested: {project['name']}",
         message=f"{current_user['name']} requested revisions: {comments}",
         link=f"/projects/{project_id}/brief",
+    )
+
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="initial_scope_revision_requested",
+        actor=current_user,
+        title=f"Scope Revision Requested: {project['name']}",
+        message=f"{current_user['name']} requested revisions before Version 1 lock.",
+        link=f"/projects/{project_id}/brief",
+        data={"initial_scope_status": "revision_requested", "comments": comments},
     )
 
     return {"initial_scope_status": "revision_requested", "project_status": "brief_pending"}

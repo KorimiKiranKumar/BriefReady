@@ -24,6 +24,13 @@ AuditAction = Literal[
     "deadline_changed",
     "deliverable_updated",
     "project_archived",
+    "estimate_generated",
+    "estimation_config_updated",
+    "risk_assessed",
+    "risk_action_updated",
+    "message_sent",
+    "idea_suggested",
+    "idea_decided",
 ]
 
 

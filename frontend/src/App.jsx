@@ -204,6 +204,7 @@ export default function App() {
             {/* Client Feature Approval Portal */}
             <Route path="client-portal" element={<ClientPortalPage />} />
             <Route path="projects/:id/portal" element={<ClientPortalPage />} />
+            <Route path="projects/:id/client-portal" element={<ClientPortalPage />} />
 
             {/* Scope Comparison, Versions & Audit Trail */}
             <Route path="projects/:id/comparison" element={<ScopeComparisonPage />} />

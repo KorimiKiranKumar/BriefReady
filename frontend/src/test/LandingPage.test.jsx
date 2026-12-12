@@ -68,7 +68,7 @@ describe('BriefReady Landing Page Hero & Role Onboarding', () => {
     )
 
     expect(screen.getByRole('button', { pressed: true })).toHaveTextContent(/freelancer/i)
-    expect(screen.getByRole('button', { pressed: false })).toHaveTextContent(/client/i)
+    expect(screen.getAllByRole('button', { pressed: false })[0]).toHaveTextContent(/client/i)
     expect(screen.getByRole('button', { name: /register as freelancer/i })).toBeInTheDocument()
   })
 

@@ -345,4 +345,149 @@ describe('Dashboard UI/UX Clarity, Empty States & Notifications', () => {
     await user.click(matches[0])
     expect(await screen.findByText('Project Detail Body')).toBeInTheDocument()
   })
+
+  it('excludes client-waiting counts from Freelancer Pending Actions and routes directly to exact filtered queue', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ user: FREELANCER_USER })
+    dashboardAPI.getStats.mockResolvedValue({
+      kpis: {
+        total_projects: 4,
+        active_projects: 2,
+        open_projects: 2,
+        completed_projects: 1,
+        pending_requests: 3,
+        modification_requested: 0,
+        revision_requested_scopes: 0,
+        freelancer_clarifications: 0,
+        pending_clarifications: 2,
+        pending_approvals: 2,
+        pending_ideas: 1,
+        pending_ideas_for_me: 0,
+        unread_messages: 0,
+        unread_notifications: 0,
+      },
+      charts: { project_status: [], proposal_status: [] },
+      recent_requests: [],
+      recent_projects: [],
+      recent_activities: [],
+      recent_notifications: [],
+      recent_messages: [],
+      recent_ideas: [],
+    })
+
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/freelancer/requests" element={<div>Filtered Pending Requests View</div>} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    // Total must be 3 (real pending_requests only), NOT 7 or 8
+    const pendingBtn = await screen.findByRole('button', { name: /pending actions/i })
+    expect(pendingBtn).toHaveTextContent('3')
+    expect(pendingBtn).toHaveTextContent(/across 1 queue/i)
+    expect(screen.queryByText(/pending client approvals/i)).not.toBeInTheDocument()
+
+    await user.click(pendingBtn)
+    expect(await screen.findByText('Filtered Pending Requests View')).toBeInTheDocument()
+  })
+
+  it('separates Client pending items from action areas, excludes sent pending_requests, and links to exact projects', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ user: CLIENT_USER })
+    dashboardAPI.getStats.mockResolvedValue({
+      kpis: {
+        total_projects: 4,
+        active_projects: 3,
+        open_projects: 3,
+        completed_projects: 1,
+        pending_initial_scope: 1,
+        pending_approvals: 1,
+        pending_clarifications: 2,
+        pending_ideas_for_me: 1,
+        unread_messages: 0,
+        pending_requests: 2,
+        unread_notifications: 3,
+      },
+      action_targets: {
+        pending_initial_scope_project_id: 'demo-proj-ai-support',
+        pending_approvals_project_id: 'demo-proj-ecommerce',
+        pending_clarifications_project_id: 'demo-proj-ecommerce',
+        pending_ideas_project_id: 'demo-proj-ecommerce',
+      },
+      charts: { project_status: [], proposal_status: [] },
+      recent_requests: [],
+      recent_projects: [],
+      recent_activities: [],
+      recent_notifications: [],
+      recent_messages: [],
+      recent_ideas: [],
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    // Total must be 5 (1 initial + 1 approval + 2 clarifications + 1 idea), excluding pending_requests (2)
+    const pendingBtn = await screen.findByRole('button', { name: /pending actions/i })
+    expect(pendingBtn).toHaveTextContent('5')
+    expect(pendingBtn).toHaveTextContent(/across 4 queues/i)
+    expect(screen.getByText('5 pending items')).toBeInTheDocument()
+    expect(screen.getByText('4 action areas pending')).toBeInTheDocument()
+    expect(screen.queryByText(/pending project requests/i)).not.toBeInTheDocument()
+
+    expect(screen.getByRole('link', { name: /review scope/i })).toHaveAttribute('href', '/projects/demo-proj-ai-support/brief')
+    expect(screen.getByRole('link', { name: /review & approve/i })).toHaveAttribute('href', '/projects/demo-proj-ecommerce/portal')
+    expect(screen.getByRole('link', { name: /answer questions/i })).toHaveAttribute('href', '/projects/demo-proj-ecommerce/clarifications')
+    expect(screen.getByRole('link', { name: /review ideas/i })).toHaveAttribute('href', '/projects/demo-proj-ecommerce/ideas')
+  })
+
+  it('uses ?projectId= selector route when Client clarifications span multiple projects', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({ user: CLIENT_USER })
+    dashboardAPI.getStats.mockResolvedValue({
+      kpis: {
+        total_projects: 4,
+        active_projects: 3,
+        completed_projects: 1,
+        pending_initial_scope: 1,
+        pending_approvals: 1,
+        pending_clarifications: 2,
+        pending_ideas_for_me: 1,
+        unread_messages: 0,
+        unread_notifications: 3,
+      },
+      action_targets: {
+        pending_initial_scope_project_id: 'demo-proj-ai-support',
+        pending_approvals_project_id: 'demo-proj-ecommerce',
+        pending_clarifications_project_id: null,
+        pending_clarifications_first_project_id: 'demo-proj-ecommerce',
+        pending_ideas_project_id: 'demo-proj-ecommerce',
+      },
+      charts: { project_status: [], proposal_status: [] },
+      recent_requests: [],
+      recent_projects: [],
+      recent_activities: [],
+      recent_notifications: [],
+      recent_messages: [],
+      recent_ideas: [],
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <DashboardPage />
+      </MemoryRouter>
+    )
+
+    const clarHero = await screen.findByRole('link', { name: /clarifications \(2\)/i })
+    expect(clarHero).toHaveAttribute('href', '/clarifications?projectId=demo-proj-ecommerce')
+    expect(screen.getByRole('link', { name: /answer questions/i })).toHaveAttribute(
+      'href',
+      '/clarifications?projectId=demo-proj-ecommerce'
+    )
+  })
 })

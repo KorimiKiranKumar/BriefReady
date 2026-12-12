@@ -13,7 +13,9 @@ from ..models.proposal import (
 )
 from ..services.audit_service import create_notification, record_activity, resolve_client_user_id
 from ..services.auth_service import new_id, utc_now_iso
+from ..services.risk_service import trigger_deterministic_risk_refresh
 from ..services.scope_service import apply_approved_proposal_to_scope, calculate_scope_impact
+from ..services.ws_manager import ws_manager
 
 router = APIRouter(tags=["Feature Proposals & Client Portal"])
 
@@ -139,6 +141,16 @@ async def create_proposal(
             message=f"{current_user['name']} proposed '{doc['title']}' (+{currency}{doc['estimated_cost']:,.0f}, +{doc['estimated_days']} days) on {project['name']}.",
             link=f"/projects/{project_id}/portal",
         )
+        await ws_manager.broadcast_project_event(
+            db,
+            project=project,
+            event="proposal_submitted",
+            actor=current_user,
+            title=f"New Feature Proposal: {doc['title']}",
+            message=f"{current_user['name']} submitted '{doc['title']}' for client review.",
+            link=f"/projects/{project_id}/portal",
+            data={"proposal_id": doc["id"]},
+        )
 
     return _enrich_proposal(project, doc)
 
@@ -234,6 +246,17 @@ async def submit_proposal(
         title=f"Proposal Ready for Review: {proposal['title']}",
         message=f"{current_user['name']} submitted '{proposal['title']}' (+{currency}{proposal['estimated_cost']:,.0f}, +{proposal['estimated_days']} days) on {project['name']}.",
         link=f"/projects/{project_id}/portal",
+    )
+
+    await ws_manager.broadcast_project_event(
+        db,
+        project=project,
+        event="proposal_submitted",
+        actor=current_user,
+        title=f"Proposal Submitted: {proposal['title']}",
+        message=f"{current_user['name']} submitted '{proposal['title']}' on {project['name']}.",
+        link=f"/projects/{project_id}/portal",
+        data={"proposal_id": proposal_id},
     )
 
     updated = await db.feature_proposals.find_one({"id": proposal_id}, {"_id": 0})
@@ -336,6 +359,16 @@ async def decide_proposal(
             message=f"{current_user['name']} rejected '{proposal['title']}' on {project['name']}. Official scope remains unchanged.",
             link=f"/projects/{project_id}/proposals",
         )
+        await ws_manager.broadcast_project_event(
+            db,
+            project=project,
+            event="proposal_rejected",
+            actor=current_user,
+            title=f"Proposal Rejected: {proposal['title']}",
+            message=f"{current_user['name']} rejected '{proposal['title']}'. Scope unchanged.",
+            link=f"/projects/{project_id}/proposals",
+            data={"proposal_id": proposal_id},
+        )
     else:
         await db.feature_proposals.update_one(
             {"id": proposal_id},
@@ -370,6 +403,18 @@ async def decide_proposal(
             message=f"{current_user['name']} requested changes on '{proposal['title']}': {comments}",
             link=f"/projects/{project_id}/proposals",
         )
+        await ws_manager.broadcast_project_event(
+            db,
+            project=project,
+            event="proposal_modification_requested",
+            actor=current_user,
+            title=f"Modification Requested: {proposal['title']}",
+            message=f"{current_user['name']} requested changes on '{proposal['title']}'.",
+            link=f"/projects/{project_id}/proposals",
+            data={"proposal_id": proposal_id, "comments": comments},
+        )
+
+    await trigger_deterministic_risk_refresh(db, project_id=project_id, current_user=current_user)
 
     updated_project = await db.projects.find_one({"id": project_id}, {"_id": 0})
     updated_proposal = await db.feature_proposals.find_one({"id": proposal_id}, {"_id": 0})

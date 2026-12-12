@@ -34,6 +34,17 @@ class UserLogin(BaseModel):
     password: str = Field(..., min_length=1)
 
 
+class DemoLoginRequest(BaseModel):
+    role: UserRole
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def normalize_role(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
+
 class UserUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=120)
     company: Optional[str] = Field(default=None, max_length=120)
@@ -64,6 +75,7 @@ class UserOut(BaseModel):
     portfolio_url: str = ""
     availability: AvailabilityType = "available"
     bio: str = ""
+    is_demo: bool = False
     created_at: str
     updated_at: str
 
@@ -79,6 +91,7 @@ class FreelancerPublicOut(BaseModel):
     portfolio_url: str = ""
     availability: AvailabilityType = "available"
     bio: str = ""
+    is_demo: bool = False
     completed_projects_count: int = 0
     active_projects_count: int = 0
     created_at: str

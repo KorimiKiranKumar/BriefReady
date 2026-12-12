@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, Lock, Mail, Sparkles, Users, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, Eye, EyeOff, Lock, Mail, Sparkles, Users, Zap } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { healthAPI } from '../services/api'
 import { extractErrorMessage } from '../utils/formatters'
 
 export default function LoginPage() {
-  const { login } = useAuth()
+  const { login, demoLogin } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [apiWarning, setApiWarning] = useState('')
   const [wakingNotice, setWakingNotice] = useState('')
   const [loading, setLoading] = useState(false)
+  const [demoLoadingRole, setDemoLoadingRole] = useState('')
 
   useEffect(() => {
     const onApiStatus = (e) => {
@@ -50,6 +52,21 @@ export default function LoginPage() {
       setLoading(false)
     }
   }
+
+  const handleDemoLogin = async (role) => {
+    setError('')
+    setDemoLoadingRole(role)
+    try {
+      await demoLogin(role)
+      navigate('/dashboard')
+    } catch (err) {
+      setError(extractErrorMessage(err, `Unable to start Demo ${role} session. Please try again.`))
+    } finally {
+      setDemoLoadingRole('')
+    }
+  }
+
+  const isBusy = loading || Boolean(demoLoadingRole)
 
   return (
     <div className="min-h-screen grid lg:grid-cols-12 bg-[#f6f4ff]">
@@ -189,21 +206,69 @@ export default function LoginPage() {
                   <Lock className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                   <input
                     id="login-password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="input-field pl-10"
+                    className="input-field pl-10 pr-10"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-violet-50 hover:text-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500/30 transition"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
 
-              <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+              <button type="submit" disabled={isBusy} className="btn-primary w-full py-3">
                 {loading ? 'Signing in...' : 'Sign In'}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
+
+            {/* Instant Judge / Reviewer Demo Access */}
+            <div className="mt-6 border-t border-violet-100 pt-5">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-700">
+                  <Sparkles className="h-3.5 w-3.5 text-fuchsia-600" />
+                  Instant Demo Access
+                </span>
+                <span className="rounded-full bg-violet-50 border border-violet-200 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                  Isolated Sandbox
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleDemoLogin('client')}
+                  className="group flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-purple-50 px-3.5 py-2.5 text-xs font-bold text-violet-900 shadow-sm transition hover:border-violet-400 hover:from-violet-100 hover:to-purple-100 focus:outline-none focus:ring-2 focus:ring-violet-500/30 disabled:opacity-60"
+                >
+                  <Users className="h-4 w-4 text-violet-700 shrink-0 transition-transform group-hover:scale-105" />
+                  <span>{demoLoadingRole === 'client' ? 'Loading Client...' : 'Try Demo Client'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleDemoLogin('freelancer')}
+                  className="group flex items-center justify-center gap-2 rounded-xl border border-fuchsia-200 bg-gradient-to-br from-fuchsia-50 to-violet-50 px-3.5 py-2.5 text-xs font-bold text-purple-950 shadow-sm transition hover:border-fuchsia-400 hover:from-fuchsia-100 hover:to-violet-100 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/30 disabled:opacity-60"
+                >
+                  <Briefcase className="h-4 w-4 text-fuchsia-700 shrink-0 transition-transform group-hover:scale-105" />
+                  <span>{demoLoadingRole === 'freelancer' ? 'Loading Freelancer...' : 'Try Demo Freelancer'}</span>
+                </button>
+              </div>
+              <p className="mt-2 text-[11px] text-slate-500 text-center">
+                Explore preloaded projects, AI briefs, proposals, and live dashboards with one click.
+              </p>
+            </div>
           </div>
 
           <p className="text-center text-sm text-slate-600">

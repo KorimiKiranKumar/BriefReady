@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Download, Inbox, Paperclip, XCircle } from 'lucide-react'
 import { projectRequestsAPI } from '../services/api'
 import { useRealtimeSync } from '../hooks/useRealtimeSync'
@@ -8,10 +8,16 @@ import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
 import { extractErrorMessage, formatCurrency, formatDate, formatDateTime } from '../utils/formatters'
 
+const VALID_REQUEST_FILTERS = ['all', 'pending', 'accepted', 'rejected']
+
 export default function FreelancerRequestsPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const urlStatus = String(searchParams.get('status') || '').trim().toLowerCase()
   const [requests, setRequests] = useState([])
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState(() =>
+    VALID_REQUEST_FILTERS.includes(urlStatus) ? urlStatus : 'all'
+  )
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState('')
