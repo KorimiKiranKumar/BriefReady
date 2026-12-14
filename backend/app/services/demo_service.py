@@ -51,8 +51,11 @@ async def _ensure_demo_user(db: AsyncIOMotorDatabase, doc: Dict[str, Any]) -> Di
             raise RuntimeError(f"Reserved demo email collision detected for {doc['email']}")
         return existing_by_email
 
-    await db.users.insert_one(dict(doc))
-    sanitized = dict(doc)
+    to_insert = dict(doc)
+    if not to_insert.get("password_hash"):
+        to_insert["password_hash"] = hash_password(secrets.token_urlsafe(32))
+    await db.users.insert_one(to_insert)
+    sanitized = dict(to_insert)
     sanitized.pop("password_hash", None)
     return sanitized
 
@@ -68,13 +71,28 @@ async def ensure_demo_accounts_seeded(db: AsyncIOMotorDatabase) -> Dict[str, Any
     - Generates high-entropy random password hashes so no hardcoded password is needed.
     """
     async with _demo_seed_lock:
+        # Fast path: if demo users, projects, and final seed notification already exist, skip 60+ round-trips.
+        c_exists, f_exists, f2_exists, proj_count, tail_notif = await asyncio.gather(
+            db.users.find_one({"id": DEMO_CLIENT_ID, "is_demo": True}, {"_id": 1}),
+            db.users.find_one({"id": DEMO_FREELANCER_ID, "is_demo": True}, {"_id": 1}),
+            db.users.find_one({"id": DEMO_SECONDARY_FREELANCER_ID, "is_demo": True}, {"_id": 1}),
+            db.projects.count_documents(
+                {"id": {"$in": ["demo-proj-ecommerce", "demo-proj-ai-support", "demo-proj-analytics"]}}
+            ),
+            db.notifications.find_one({"id": "demo-notif-f2"}, {"_id": 1}),
+        )
+        if c_exists and f_exists and f2_exists and proj_count == 3 and tail_notif:
+            return {
+                "client_id": DEMO_CLIENT_ID,
+                "freelancer_id": DEMO_FREELANCER_ID,
+            }
+
         now = utc_now_iso()
 
         demo_client_doc = {
             "id": DEMO_CLIENT_ID,
             "name": "Aarav Mehta",
             "email": DEMO_CLIENT_EMAIL,
-            "password_hash": hash_password(secrets.token_urlsafe(32)),
             "role": "client",
             "company": "NovaCommerce Labs",
             "title": "Head of Product (Demo Client)",
@@ -96,7 +114,6 @@ async def ensure_demo_accounts_seeded(db: AsyncIOMotorDatabase) -> Dict[str, Any
             "id": DEMO_FREELANCER_ID,
             "name": "Priya Nair",
             "email": DEMO_FREELANCER_EMAIL,
-            "password_hash": hash_password(secrets.token_urlsafe(32)),
             "role": "freelancer",
             "company": "",
             "title": "Senior Full-Stack & AI Product Engineer",
@@ -133,7 +150,6 @@ async def ensure_demo_accounts_seeded(db: AsyncIOMotorDatabase) -> Dict[str, Any
             "id": DEMO_SECONDARY_FREELANCER_ID,
             "name": "Kavya Deshmukh",
             "email": DEMO_SECONDARY_FREELANCER_EMAIL,
-            "password_hash": hash_password(secrets.token_urlsafe(32)),
             "role": "freelancer",
             "company": "",
             "title": "UI/UX Systems & React Native Specialist",

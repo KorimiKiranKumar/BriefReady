@@ -99,14 +99,14 @@ api.interceptors.request.use((config) => {
     config._startedAt = Date.now()
   }
 
-  // Emit "waking" if any request stays in-flight > 3.5s (e.g., Render free-tier cold start)
+  // Emit "waking" only if a request stays in-flight > 8s (genuine Render free-tier cold start)
   if (!config._wakeTimer) {
     config._wakeTimer = setTimeout(() => {
       slowRequestIds.add(config._reqId)
       if (lastApiStatus !== 'waking') {
         emitApiStatus('waking', 'Waking up backend service (this can take up to ~45s on cold start)...')
       }
-    }, 3500)
+    }, 8000)
   }
   return config
 })
