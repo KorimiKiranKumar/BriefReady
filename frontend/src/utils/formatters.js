@@ -34,18 +34,18 @@ export function extractErrorMessage(err, fallback = 'Something went wrong. Pleas
   // No HTTP response at all (connection refused, CORS failure, timeout, offline)
   if (!err?.response) {
     if (err?.code === 'ECONNABORTED') {
-      return 'Request timed out waiting for the BriefReady API. Please check that FastAPI and MongoDB are running.'
+      return 'Request timed out waiting for the BriefReady API. Please try again in a moment.'
     }
-    return 'Cannot connect to the BriefReady backend API (port 8000). Please start FastAPI with uvicorn and ensure MongoDB is running.'
+    return 'Cannot connect to the BriefReady backend API. Please verify the API service is running and reachable.'
   }
 
-  // Vite dev proxy returns 500/502/504 without JSON detail when backend port 8000 is down
+  // Gateway / proxy / unhandled server error without JSON detail
   const status = err.response.status
   if (status === 502 || status === 504 || (status === 500 && !detail)) {
-    return 'Backend server on port 8000 is not responding. Please ensure FastAPI (uvicorn) is running.'
+    return 'Backend server is not responding. Please try again shortly.'
   }
   if (status === 503) {
-    return 'Service temporarily unavailable. Please verify MongoDB is running on port 27017.'
+    return 'Service temporarily unavailable. Please verify database connectivity.'
   }
 
   return err?.message || fallback

@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import List
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -11,6 +12,7 @@ class Settings(BaseSettings):
 
     app_name: str = "BriefReady API"
     app_version: str = "1.0.0"
+    environment: str = "development"  # development | production | test
 
     mongodb_uri: str = "mongodb://127.0.0.1:27017"
     mongodb_db_name: str = "briefready"
@@ -28,7 +30,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.0-flash"
 
-    ai_mode: str = "auto"  # auto | live | demo
+    ai_mode: str = "auto"  # auto | live | demo | rule_based
 
     model_config = SettingsConfigDict(
         env_file=[str(ROOT_DIR / ".env"), str(BACKEND_DIR / ".env")],
@@ -36,9 +38,28 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @model_validator(mode="after")
+    def _enforce_production_defaults(self) -> "Settings":
+        # Never fall back to a hardcoded localhost URI in production when MONGODB_URI is unset.
+        if self.is_production and "mongodb_uri" not in self.model_fields_set:
+            self.mongodb_uri = ""
+        return self
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in ("production", "prod")
+
     @property
     def cors_origin_list(self) -> List[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        origins: List[str] = []
+        for raw in self.cors_origins.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if not cleaned:
+                continue
+            if self.is_production and cleaned == "*":
+                continue
+            origins.append(cleaned)
+        return origins
 
 
 settings = Settings()

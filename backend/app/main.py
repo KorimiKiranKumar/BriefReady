@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from typing import Any, Dict
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -35,14 +36,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+cors_kwargs: Dict[str, Any] = {
+    "allow_origins": settings.cors_origin_list,
+    "allow_credentials": True,
+    "allow_methods": ["*"],
+    "allow_headers": ["*"],
+}
+if not settings.is_production:
+    cors_kwargs["allow_origin_regex"] = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
+
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 
 @app.exception_handler(PyMongoError)
@@ -50,7 +53,7 @@ async def pymongo_exception_handler(request: Request, exc: PyMongoError):
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={
-            "detail": "Database connection unavailable. Please ensure MongoDB is running on port 27017.",
+            "detail": "Database connection unavailable. Please verify MongoDB connectivity and configuration.",
         },
     )
 
@@ -74,6 +77,7 @@ async def root():
     return {
         "service": "BriefReady API",
         "version": settings.app_version,
+        "environment": settings.environment,
         "status": "ok",
         "docs": "/docs",
         "health": "/api/health",
@@ -88,6 +92,7 @@ async def health_check():
         "status": "ok" if db_connected else "degraded",
         "service": "BriefReady API",
         "version": settings.app_version,
+        "environment": settings.environment,
         "database": "connected" if db_connected else "disconnected",
         "ai_mode": "live_llm" if ai_configured else "rule_based",
     }

@@ -184,10 +184,11 @@ async def download_attachment(
     if "," in raw_b64:
         raw_b64 = raw_b64.split(",", 1)[1]
     content = base64.b64decode(raw_b64) if raw_b64 else b""
+    safe_filename = att["filename"].replace('"', "'").replace("\r", "").replace("\n", "")
     return Response(
         content=content,
         media_type=att.get("content_type", "application/octet-stream"),
-        headers={"Content-Disposition": f'attachment; filename="{att["filename"]}"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
     )
 
 

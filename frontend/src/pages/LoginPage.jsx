@@ -19,7 +19,7 @@ export default function LoginPage() {
       .check()
       .then((res) => {
         if (res?.database === 'disconnected') {
-          setApiWarning('Backend API is running, but MongoDB is disconnected (port 27017).')
+          setApiWarning('Backend API is running, but MongoDB is currently disconnected.')
         } else {
           setApiWarning('')
         }
