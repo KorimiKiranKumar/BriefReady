@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 export function resolveApiBaseUrl(
-  rawUrl = import.meta.env.VITE_API_URL,
+  rawUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL,
   isDev = import.meta.env.DEV
 ) {
   const cleaned = String(rawUrl || '')
@@ -19,13 +19,7 @@ export function resolveApiBaseUrl(
     return cleaned
   }
   if (isDev) return ''
-  if (
-    typeof window !== 'undefined' &&
-    !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
-  ) {
-    return ''
-  }
-  return 'http://127.0.0.1:8000'
+  return ''
 }
 
 const API_BASE_URL = resolveApiBaseUrl()

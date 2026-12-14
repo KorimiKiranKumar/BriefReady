@@ -2,13 +2,16 @@ services:
   - type: web
     name: briefready-api
     runtime: python
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*" --ws websockets
     healthCheckPath: /api/health
     envVars:
+      - key: ENVIRONMENT
+        value: production
       - key: PYTHON_VERSION
-        value: 3.13.1
+        value: 3.11.9
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DB_NAME

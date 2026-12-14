@@ -88,6 +88,7 @@ async def root():
     return {
         "service": "BriefReady API",
         "version": settings.app_version,
+        "environment": settings.environment,
         "status": "ok",
         "docs": "/docs",
         "health": "/api/health",
@@ -102,6 +103,7 @@ async def health_check():
         "status": "ok" if db_connected else "degraded",
         "service": "BriefReady API",
         "version": settings.app_version,
+        "environment": settings.environment,
         "database": "connected" if db_connected else "disconnected",
         "ai_mode": "live_llm" if ai_configured else "rule_based",
     }

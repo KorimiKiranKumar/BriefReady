@@ -1,5 +1,7 @@
 import logging
-from typing import Optional
+import re
+from typing import Any, Dict, Optional
+import certifi
 from fastapi import HTTPException, status
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from .config import settings
@@ -18,22 +20,69 @@ class MongoManager:
 mongo = MongoManager()
 
 
+def validate_mongo_uri(uri: str) -> Optional[str]:
+    """Validate MongoDB URI configuration without exposing credentials."""
+    cleaned = (uri or "").strip()
+    if not cleaned:
+        return "MONGODB_URI is not configured."
+    if any(token in cleaned for token in ("<db_password>", "<password>", "<db_username>", "<username>")):
+        return "MONGODB_URI contains placeholder credentials."
+    if not cleaned.startswith(("mongodb://", "mongodb+srv://")):
+        return "MONGODB_URI must use 'mongodb://' or 'mongodb+srv://' scheme."
+    if settings.is_production and ("127.0.0.1" in cleaned or "localhost" in cleaned):
+        return "Localhost MongoDB URI is not allowed when ENVIRONMENT=production."
+    return None
+
+
+def _sanitize_mongo_error(exc: Exception) -> str:
+    msg = re.sub(r"://[^@\s]+@", "://***:***@", str(exc))
+    code = getattr(exc, "code", None)
+    return f"{type(exc).__name__} (code={code}): {msg}" if code is not None else f"{type(exc).__name__}: {msg}"
+
+
 async def connect_to_mongo() -> None:
-    """Initialize Motor client and attempt index setup without crashing startup if DB is offline."""
-    mongo.client = AsyncIOMotorClient(settings.mongodb_uri, serverSelectionTimeoutMS=10000)
-    mongo.db = mongo.client[settings.mongodb_db_name]
+    """Initialize Motor client, verify connectivity with ping, and attempt index setup."""
+    mongo.client = None
+    mongo.db = None
+    mongo.indexes_ready = False
+
+    uri = (settings.mongodb_uri or "").strip()
+    validation_error = validate_mongo_uri(uri)
+    if validation_error:
+        logger.error("MongoDB connection skipped: %s", validation_error)
+        return
+
+    client_kwargs: Dict[str, Any] = {
+        "serverSelectionTimeoutMS": 10000,
+        "connectTimeoutMS": 10000,
+        "socketTimeoutMS": 20000,
+        "retryWrites": True,
+    }
+    lower_uri = uri.lower()
+    if uri.startswith("mongodb+srv://") or "tls=true" in lower_uri or "ssl=true" in lower_uri:
+        client_kwargs["tlsCAFile"] = certifi.where()
+
     try:
+        mongo.client = AsyncIOMotorClient(uri, **client_kwargs)
+        mongo.db = mongo.client[settings.mongodb_db_name]
+        await mongo.db.command("ping")
         await ensure_indexes(mongo.db)
         mongo.indexes_ready = True
+        logger.info("Connected to MongoDB database '%s'.", settings.mongodb_db_name)
     except Exception as exc:
         mongo.indexes_ready = False
-        logger.warning("MongoDB not reachable at startup (%s). Will retry on requests.", exc)
+        logger.warning(
+            "MongoDB not reachable at startup (%s). Will retry on requests.",
+            _sanitize_mongo_error(exc),
+        )
 
 
 async def close_mongo_connection() -> None:
     """Close Motor client connection."""
-    if mongo.client is not None:
-        mongo.client.close()
+    try:
+        if mongo.client is not None:
+            mongo.client.close()
+    finally:
         mongo.client = None
         mongo.db = None
         mongo.indexes_ready = False
@@ -44,7 +93,7 @@ def get_db() -> AsyncIOMotorDatabase:
     if mongo.db is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database is not initialized. Ensure MongoDB is running.",
+            detail="Database is not initialized. Verify MONGODB_URI and MongoDB Atlas connectivity.",
         )
     return mongo.db
 

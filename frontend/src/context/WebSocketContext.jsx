@@ -8,7 +8,7 @@ const WebSocketContext = createContext(null)
 
 export function buildWsUrl(
   token,
-  rawApiUrl = import.meta.env.VITE_API_URL,
+  rawApiUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL,
   rawWsUrl = import.meta.env.VITE_WS_URL,
   isDev = import.meta.env.DEV
 ) {

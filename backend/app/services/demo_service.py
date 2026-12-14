@@ -38,22 +38,23 @@ async def _insert_if_missing(coll: Any, doc: Dict[str, Any]) -> bool:
     return True
 
 
-async def _ensure_demo_user(db, doc):
-    existing = await db.users.find_one({
-        "$or": [
-            {"_id": doc["_id"]},
-            {"email": doc["email"]}
-        ]
-    })
+async def _ensure_demo_user(db: AsyncIOMotorDatabase, doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Create a demo user safely without ever modifying or overwriting any real user record."""
+    existing_by_id = await db.users.find_one({"id": doc["id"]}, {"_id": 0, "password_hash": 0})
+    if existing_by_id:
+        return existing_by_id
 
-    if existing:
-        return existing
+    existing_by_email = await db.users.find_one({"email": doc["email"]}, {"_id": 0, "password_hash": 0})
+    if existing_by_email:
+        # Safety check: if a non-demo record somehow owns this email, never overwrite or hijack it.
+        if not existing_by_email.get("is_demo"):
+            raise RuntimeError(f"Reserved demo email collision detected for {doc['email']}")
+        return existing_by_email
 
-    new_doc = dict(doc)
-    new_doc["password_hash"] = hash_password(secrets.token_urlsafe(32))
-
-    await db.users.insert_one(new_doc)
-    return new_doc
+    await db.users.insert_one(dict(doc))
+    sanitized = dict(doc)
+    sanitized.pop("password_hash", None)
+    return sanitized
 
 
 async def ensure_demo_accounts_seeded(db: AsyncIOMotorDatabase) -> Dict[str, Any]:
@@ -95,6 +96,7 @@ async def ensure_demo_accounts_seeded(db: AsyncIOMotorDatabase) -> Dict[str, Any
             "id": DEMO_FREELANCER_ID,
             "name": "Priya Nair",
             "email": DEMO_FREELANCER_EMAIL,
+            "password_hash": hash_password(secrets.token_urlsafe(32)),
             "role": "freelancer",
             "company": "",
             "title": "Senior Full-Stack & AI Product Engineer",
